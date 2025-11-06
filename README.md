@@ -84,3 +84,9 @@ mod默认是 普通0-3甲 机密4-5甲 绝密5-6甲-
 
 
 我有点累了，现开源至GitHub 有兴趣的可以按照这个来研究难度类mod，前提你得接受我的史山代码（）
+
+
+调用库
+Harmony库：https://github.com/pardeike/Harmony
+
+
