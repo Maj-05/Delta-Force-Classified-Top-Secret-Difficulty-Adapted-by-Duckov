@@ -1,0 +1,67 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>netstandard2.1</TargetFramework>
+		<OutputType>Library</OutputType>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<Nullable>disable</Nullable>
+		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<DuckovPath>D:\steam\steamapps\common\Escape from Duckov</DuckovPath>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- 引用游戏核心DLL -->
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\TeamSoda.*" />
+		<PackageReference Include="Lib.Harmony" Version="2.4.1" />
+		<PackageReference Include="UniTask" Version="2.5.10" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\ItemStatsSystem.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\Assembly-CSharp.dll" />
+
+		<!-- 引用Unity核心模块 -->
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.CoreModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.InputLegacyModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.IMGUIModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.UI.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.JSONSerializeModule.dll" />
+
+		<!-- 引用Harmony -->
+		<Reference Include="0Harmony">
+			<HintPath>0Harmony.dll</HintPath>
+			<Private>true</Private>
+		</Reference>
+
+		<!-- 引用其他必要模块 -->
+		<Reference Include="FMODUnity">
+			<HintPath>$(DuckovPath)\Duckov_Data\Managed\FMODUnity.dll</HintPath>
+		</Reference>
+		<Reference Include="FMODUnityResonance">
+			<HintPath>$(DuckovPath)\Duckov_Data\Managed\FMODUnityResonance.dll</HintPath>
+		</Reference>
+		<Reference Include="Unity.TextMeshPro">
+			<HintPath>$(DuckovPath)\Duckov_Data\Managed\Unity.TextMeshPro.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.AIModule">
+			<HintPath>$(DuckovPath)\Duckov_Data\Managed\UnityEngine.AIModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.ContentLoadModule">
+			<HintPath>$(DuckovPath)\Duckov_Data\Managed\UnityEngine.ContentLoadModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.ParticleSystemModule">
+			<HintPath>$(DuckovPath)\Duckov_Data\Managed\UnityEngine.ParticleSystemModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.PhysicsModule">
+			<HintPath>$(DuckovPath)\Duckov_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.TextRenderingModule">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.UIModule">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+		</Reference>
+	</ItemGroup>
+
+</Project>
