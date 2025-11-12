@@ -7,12 +7,14 @@ using Duckov.Utilities;
 using FMOD;
 using HarmonyLib;
 using ItemStatsSystem;
+using ItemStatsSystem.Stats;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
@@ -30,17 +32,45 @@ namespace MapLevel
     }
 
     /// <summary>
-    /// 防弹衣等级枚举
+    /// 战备等级枚举 - 扩展至16级以支持总和计算
     /// </summary>
     public enum ArmorLevel
     {
-        None = 0,    // 无防弹衣
-        Level1 = 1,  // 1级防弹衣
-        Level2 = 2,  // 2级防弹衣  
-        Level3 = 3,  // 3级防弹衣
-        Level4 = 4,  // 4级防弹衣
-        Level5 = 5,  // 5级防弹衣
-        Level6 = 6   // 6级防弹衣
+        None = 0,
+        Level1 = 1,
+        Level2 = 2,
+        Level3 = 3,
+        Level4 = 4,
+        Level5 = 5,
+        Level6 = 6,
+        Level7 = 7,
+        Level8 = 8,
+        Level9 = 9,
+        Level10 = 10,
+        Level11 = 11,
+        Level12 = 12,
+        Level13 = 13,
+        Level14 = 14,
+        Level15 = 15,
+        Level16 = 16
+    }
+
+    /// <summary>
+    /// 战备限制配置
+    /// </summary>
+    [System.Serializable]
+    public class ArmorRestrictionConfig
+    {
+        public bool enableArmorRestrictions = true; // 启用战备限制
+        public bool showRestrictionNotifications = true; // 显示限制通知
+
+        [Header("战备限制")]
+        public int normalMaxTotalArmor = 5;  // 普通难度最高战备
+        public int confidentialMinTotalArmor = 6;  // 机密难度最低战备
+        public int topSecretMinTotalArmor = 8;  // 绝密难度最低战备
+
+        [Header("玻璃大炮模式")]
+        public int glassCannonMaxTotalArmor = 6; // 玻璃大炮模式最高战备
     }
 
     /// <summary>
@@ -123,26 +153,12 @@ namespace MapLevel
         [Header("视野调整强度")]
         public float minVisionMultiplier = 0.5f;      // 最低视野倍率
         public float maxVisionMultiplier = 2.0f;      // 最高视野倍率
-    }
 
-    /// <summary>
-    /// 防弹衣限制配置
-    /// </summary>
-    [System.Serializable]
-    public class ArmorRestrictionConfig
-    {
-        public bool enableArmorRestrictions = true; // 启用防弹衣限制
-        public bool showRestrictionNotifications = true; // 显示限制通知
-
-        [Header("自定义防弹衣限制")]
-        public int normalMinArmor = 0;  // 普通难度最低防弹衣等级 (0=无甲)
-        public int normalMaxArmor = 3;  // 普通难度最高防弹衣等级
-
-        public int confidentialMinArmor = 4;  // 机密难度最低防弹衣等级
-        public int confidentialMaxArmor = 5;  // 机密难度最高防弹衣等级
-
-        public int topSecretMinArmor = 5;  // 绝密难度最低防弹衣等级
-        public int topSecretMaxArmor = 6;  // 绝密难度最高防弹衣等级
+        // 新增：敌人属性调整强度
+        [Header("敌人属性调整强度")]
+        public float enemyStatAdjustStrength = 0.5f;  // 敌人属性调整的强度系数
+        public float minEnemyStatMultiplier = 0.7f;   // 最低敌人属性倍率
+        public float maxEnemyStatMultiplier = 1.5f;   // 最高敌人属性倍率
     }
 
     /// <summary>
@@ -162,6 +178,33 @@ namespace MapLevel
     public class TopBulletConfig
     {
         public bool enabled = false; // 默认关闭所有敌人顶级子弹
+    }
+
+    /// <summary>
+    /// 敌人属性配置
+    /// </summary>
+    [System.Serializable]
+    public class EnemyStatConfig
+    {
+        [Header("普通难度敌人属性")]
+        public float normalHealthMultiplier = 1.0f;
+        public float normalDamageMultiplier = 1.0f;
+        public float normalSpeedMultiplier = 1.0f;
+
+        [Header("机密难度敌人属性")]
+        public float confidentialHealthMultiplier = 1.5f;
+        public float confidentialDamageMultiplier = 1.2f;
+        public float confidentialSpeedMultiplier = 1.1f;
+
+        [Header("绝密难度敌人属性")]
+        public float topSecretHealthMultiplier = 2.0f;
+        public float topSecretDamageMultiplier = 1.5f;
+        public float topSecretSpeedMultiplier = 1.3f;
+
+        [Header("全局设置")]
+        public bool enableEnemyStatModification = true;
+        public bool applyToExistingEnemies = true;
+        public bool enableHiddenScoreEffect = false; // 隐藏分对敌人属性的影响
     }
 
     /// <summary>
@@ -193,12 +236,21 @@ namespace MapLevel
         public GlassCannonConfig glassCannonConfig = new GlassCannonConfig();
         public TopBulletConfig topBulletConfig = new TopBulletConfig(); // 新增：顶级子弹配置
 
+        // 新增：敌人属性配置
+        public EnemyStatConfig enemyStatConfig = new EnemyStatConfig();
+
         // 新增：关闭难度选择窗口的选项
         public bool disableDifficultySelection = false;
 
         // 新增：自定义难度预设
         public List<CustomDifficultyPreset> customPresets = new List<CustomDifficultyPreset>();
         public int selectedCustomPresetIndex = 0;
+
+        // 新增：永夜模式配置
+        public bool enableNightMode = false;
+
+        // 新增：撤离点限制配置（绝密难度下自动启用）
+        public bool enableExtractionLimit = true;
 
         // 添加默认构造函数确保正确初始化
         public ModConfig()
@@ -209,6 +261,7 @@ namespace MapLevel
             armorConfig = new ArmorRestrictionConfig();
             glassCannonConfig = new GlassCannonConfig();
             topBulletConfig = new TopBulletConfig();
+            enemyStatConfig = new EnemyStatConfig();
             disableDifficultySelection = false; // 默认启用难度选择
 
             // 初始化三个默认自定义预设，分别对应三个难度
@@ -239,6 +292,1614 @@ namespace MapLevel
                 combatRange = 40f,
                 detectionAngle = 120f
             });
+
+            // 新增：永夜模式和撤离点限制默认配置
+            enableNightMode = false;
+            enableExtractionLimit = false;
+        }
+    }
+
+    /// <summary>
+    /// 修复的战备检测系统 - 基于装备槽跟踪的实现
+    /// </summary>
+    public class FixedArmorDetectionSystem : MonoBehaviour
+    {
+        private ModBehaviour mod;
+        private ArmorLevel cachedTotalArmor = ArmorLevel.None;
+
+        // 装备槽跟踪
+        private Dictionary<object, ArmorSlotInfo> trackedArmorSlots = new Dictionary<object, ArmorSlotInfo>(new ReferenceEqualityComparer());
+        private Component cachedPlayerEquipmentController;
+        private float nextArmorScanTime = 0f;
+        private const float armorScanInterval = 0.5f;
+
+        // 装备槽成员名称
+        private static readonly string[] ArmorSlotMemberNames = {
+            "armorSlot", "ArmorSlot", "bodyArmorSlot", "BodyArmorSlot",
+            "vestSlot", "VestSlot", "armor", "Armor", "bodyArmor", "BodyArmor"
+        };
+
+        private static readonly string[] HelmetSlotMemberNames = {
+            "helmatSlot", "HelmatSlot", "helmetSlot", "HelmetSlot",
+            "headSlot", "HeadSlot", "helmet", "Helmet"
+        };
+
+        // 物品标签关键词
+        private static readonly string[] ArmorTagKeywords = { "armor", "bodyarmor", "vest", "plate", "护甲", "防弹", "防弹衣", "装甲","背心","弹挂" };
+        private static readonly string[] HelmetTagKeywords = { "helmet", "helmat", "head", "visor", "头盔", "面罩", "护目", "护脸", "头带" ,"帽子" ,};
+        private static readonly string[] ArmorNameKeywords = { "armor", "vest", "plate", "carrier", "护甲", "防弹", "装甲", "背心" };
+        private static readonly string[] HelmetNameKeywords = { "helmet", "helmat", "head", "visor", "面罩", "头盔", "护目", "护脸" };
+
+        private class ArmorSlotInfo
+        {
+            public ArmorPiece Piece;
+            public object Slot;
+            public string SlotName;
+            public object LastContent;
+            public int LastContentTypeId;
+            public ArmorLevel CachedLevel = ArmorLevel.None;
+        }
+
+        private enum ArmorPiece
+        {
+            None = 0,
+            Helmet = 1,
+            Body = 2
+        }
+
+        private class ReferenceEqualityComparer : IEqualityComparer<object>
+        {
+            public static readonly ReferenceEqualityComparer Instance = new ReferenceEqualityComparer();
+            public new bool Equals(object x, object y) => ReferenceEquals(x, y);
+            public int GetHashCode(object obj) => RuntimeHelpers.GetHashCode(obj);
+        }
+
+        public void Initialize(ModBehaviour modBehaviour)
+        {
+            mod = modBehaviour;
+        }
+
+        /// <summary>
+        /// 获取玩家当前战备等级
+        /// </summary>
+        public ArmorLevel GetPlayerTotalArmorLevel()
+        {
+            if (Time.unscaledTime >= nextArmorScanTime)
+            {
+                UpdateArmorScan();
+                nextArmorScanTime = Time.unscaledTime + armorScanInterval;
+            }
+            return cachedTotalArmor;
+        }
+
+        /// <summary>
+        /// 强制刷新护甲等级
+        /// </summary>
+        public void ForceRefresh()
+        {
+            trackedArmorSlots.Clear();
+            cachedPlayerEquipmentController = null;
+            UpdateArmorScan();
+        }
+
+        /// <summary>
+        /// 更新护甲扫描
+        /// </summary>
+        private void UpdateArmorScan()
+        {
+            try
+            {
+                if (!EnsureTrackedArmorSlots())
+                {
+                    cachedTotalArmor = ArmorLevel.None;
+                    return;
+                }
+
+                bool stateChanged = false;
+                int bodyArmorLevel = 0;
+                int helmetLevel = 0;
+
+                foreach (var info in trackedArmorSlots.Values)
+                {
+                    object content = GetSlotContent(info.Slot);
+                    int typeId = ResolveItemTypeId(content);
+
+                    if (!ReferenceEquals(content, info.LastContent) || typeId != info.LastContentTypeId)
+                    {
+                        info.LastContent = content;
+                        info.LastContentTypeId = typeId;
+
+                        ArmorLevel level = EvaluateArmorItem(content, info.Piece);
+                        info.CachedLevel = level;
+
+                        if (info.Piece == ArmorPiece.Body)
+                        {
+                            bodyArmorLevel = (int)level;
+                        }
+                        else if (info.Piece == ArmorPiece.Helmet)
+                        {
+                            helmetLevel = (int)level;
+                        }
+
+                        stateChanged = true;
+                    }
+                    else
+                    {
+                        // 使用缓存的等级
+                        if (info.Piece == ArmorPiece.Body)
+                        {
+                            bodyArmorLevel = (int)info.CachedLevel;
+                        }
+                        else if (info.Piece == ArmorPiece.Helmet)
+                        {
+                            helmetLevel = (int)info.CachedLevel;
+                        }
+                    }
+                }
+
+                // 计算战备
+                int totalLevel = bodyArmorLevel + helmetLevel;
+                ArmorLevel newArmorLevel = (ArmorLevel)Mathf.Clamp(totalLevel, 0, 16);
+
+                if (stateChanged || newArmorLevel != cachedTotalArmor)
+                {
+                    cachedTotalArmor = newArmorLevel;
+                    if (stateChanged)
+                    {
+                        Debug.Log($"[FixedArmorDetection] 护甲状态更新: 身体{bodyArmorLevel}级 + 头盔{helmetLevel}级 = 总和{(int)cachedTotalArmor}级");
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[FixedArmorDetection] 护甲扫描失败: {e.Message}");
+                cachedTotalArmor = ArmorLevel.None;
+            }
+        }
+
+        /// <summary>
+        /// 确保跟踪的装备槽
+        /// </summary>
+        private bool EnsureTrackedArmorSlots(bool forceRefresh = false)
+        {
+            Component equipment = GetPlayerEquipmentController(forceRefresh);
+            if (equipment == null)
+            {
+                if (trackedArmorSlots.Count > 0)
+                {
+                    trackedArmorSlots.Clear();
+                }
+                return false;
+            }
+
+            bool foundNewSlots = false;
+
+            // 查找身体护甲槽
+            foreach (string memberName in ArmorSlotMemberNames)
+            {
+                object slot = GetMemberValue(equipment, memberName);
+                if (slot != null && !trackedArmorSlots.ContainsKey(slot))
+                {
+                    trackedArmorSlots[slot] = new ArmorSlotInfo
+                    {
+                        Piece = ArmorPiece.Body,
+                        Slot = slot,
+                        SlotName = memberName
+                    };
+                    foundNewSlots = true;
+                }
+            }
+
+            // 查找头盔槽
+            foreach (string memberName in HelmetSlotMemberNames)
+            {
+                object slot = GetMemberValue(equipment, memberName);
+                if (slot != null && !trackedArmorSlots.ContainsKey(slot))
+                {
+                    trackedArmorSlots[slot] = new ArmorSlotInfo
+                    {
+                        Piece = ArmorPiece.Helmet,
+                        Slot = slot,
+                        SlotName = memberName
+                    };
+                    foundNewSlots = true;
+                }
+            }
+
+            if (foundNewSlots)
+            {
+                Debug.Log($"[FixedArmorDetection] 找到 {trackedArmorSlots.Count} 个装备槽");
+            }
+
+            return trackedArmorSlots.Count > 0;
+        }
+
+        /// <summary>
+        /// 获取玩家装备控制器
+        /// </summary>
+        private Component GetPlayerEquipmentController(bool forceRefresh = false)
+        {
+            if (!forceRefresh && cachedPlayerEquipmentController != null && !cachedPlayerEquipmentController.Equals(null))
+            {
+                return cachedPlayerEquipmentController;
+            }
+
+            CharacterMainControl player = GetPlayerCharacter();
+            if (player == null)
+            {
+                cachedPlayerEquipmentController = null;
+                return null;
+            }
+
+            // 尝试查找 CharacterEquipmentController
+            Type equipmentType = Type.GetType("CharacterEquipmentController");
+            if (equipmentType != null)
+            {
+                cachedPlayerEquipmentController = player.GetComponent(equipmentType);
+                if (cachedPlayerEquipmentController != null)
+                {
+                    Debug.Log("[FixedArmorDetection] 找到 CharacterEquipmentController");
+                    return cachedPlayerEquipmentController;
+                }
+            }
+
+            // 回退查找任何包含 Equipment 或 Inventory 的组件
+            Component[] components = player.GetComponentsInChildren<Component>(true);
+            foreach (Component component in components)
+            {
+                if (component == null) continue;
+
+                string typeName = component.GetType().Name;
+                if (typeName.IndexOf("Equipment", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    typeName.IndexOf("Inventory", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    cachedPlayerEquipmentController = component;
+                    Debug.Log($"[FixedArmorDetection] 找到装备控制器: {typeName}");
+                    break;
+                }
+            }
+
+            if (cachedPlayerEquipmentController == null)
+            {
+                Debug.LogWarning("[FixedArmorDetection] 未找到玩家装备控制器");
+            }
+
+            return cachedPlayerEquipmentController;
+        }
+
+        /// <summary>
+        /// 获取玩家角色
+        /// </summary>
+        private CharacterMainControl GetPlayerCharacter()
+        {
+            try
+            {
+                // 方法1: 通过LevelManager
+                LevelManager manager = LevelManager.Instance;
+                if (manager != null && manager.MainCharacter != null)
+                {
+                    return manager.MainCharacter;
+                }
+
+                // 方法2: 查找所有CharacterMainControl
+                CharacterMainControl[] characters = GameObject.FindObjectsOfType<CharacterMainControl>();
+                foreach (CharacterMainControl character in characters)
+                {
+                    if (character == null) continue;
+
+                    try
+                    {
+                        if (character.Team == Teams.player)
+                        {
+                            return character;
+                        }
+                    }
+                    catch
+                    {
+                        // 忽略异常
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[FixedArmorDetection] 获取玩家角色失败: {e.Message}");
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 评估护甲物品
+        /// </summary>
+        private ArmorLevel EvaluateArmorItem(object item, ArmorPiece piece)
+        {
+            if (item == null) return ArmorLevel.None;
+
+            try
+            {
+                // 方法1: 通过元数据检测
+                ArmorLevel levelFromMeta = GetArmorLevelFromMetadata(item, piece);
+                if (levelFromMeta != ArmorLevel.None)
+                {
+                    return levelFromMeta;
+                }
+
+                // 方法2: 通过名称检测 (回退方法)
+                ArmorLevel levelFromName = GetArmorLevelFromName(item, piece);
+                return levelFromName;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[FixedArmorDetection] 评估护甲物品失败: {e.Message}");
+                return ArmorLevel.None;
+            }
+        }
+
+        /// <summary>
+        /// 从元数据获取护甲等级
+        /// </summary>
+        private ArmorLevel GetArmorLevelFromMetadata(object item, ArmorPiece piece)
+        {
+            try
+            {
+                // 获取物品元数据
+                object metaData = GetMemberValue(item, "itemMetaData") ?? GetMemberValue(item, "ItemMetaData");
+                if (metaData == null) return ArmorLevel.None;
+
+                // 检查标签
+                bool isHelmet = false;
+                bool isArmor = false;
+
+                // 检查标签字段
+                object tags = GetMemberValue(metaData, "tags");
+                if (tags is IEnumerable tagsEnumerable)
+                {
+                    foreach (object tag in tagsEnumerable)
+                    {
+                        string tagName = GetTagName(tag);
+                        if (string.IsNullOrEmpty(tagName)) continue;
+
+                        if (!isHelmet && MatchesKeyword(tagName, HelmetTagKeywords))
+                        {
+                            isHelmet = true;
+                        }
+                        if (!isArmor && MatchesKeyword(tagName, ArmorTagKeywords))
+                        {
+                            isArmor = true;
+                        }
+                    }
+                }
+
+                // 根据装备槽类型确定物品类型
+                if (piece == ArmorPiece.Helmet && !isHelmet)
+                {
+                    // 如果是头盔槽但标签不是头盔，检查名称
+                    string itemName = GetItemDisplayName(metaData) ?? GetItemName(item);
+                    isHelmet = MatchesKeyword(itemName, HelmetNameKeywords);
+                }
+                else if (piece == ArmorPiece.Body && !isArmor)
+                {
+                    // 如果是身体护甲槽但标签不是护甲，检查名称
+                    string itemName = GetItemDisplayName(metaData) ?? GetItemName(item);
+                    isArmor = MatchesKeyword(itemName, ArmorNameKeywords);
+                }
+
+                // 如果不是对应类型的装备，返回None
+                if ((piece == ArmorPiece.Helmet && !isHelmet) ||
+                    (piece == ArmorPiece.Body && !isArmor))
+                {
+                    return ArmorLevel.None;
+                }
+
+                // 获取护甲等级
+                int armorLevel = 0;
+
+                // 方法1: 从quality字段获取
+                object qualityObj = GetMemberValue(metaData, "quality");
+                if (qualityObj != null && TryConvertToInt(qualityObj, out int quality))
+                {
+                    armorLevel = quality;
+                }
+
+                // 方法2: 从level字段获取
+                if (armorLevel <= 0)
+                {
+                    object levelObj = GetMemberValue(metaData, "level") ?? GetMemberValue(metaData, "Level");
+                    if (levelObj != null && TryConvertToInt(levelObj, out int level))
+                    {
+                        armorLevel = level;
+                    }
+                }
+
+                // 方法3: 从物品本身获取
+                if (armorLevel <= 0)
+                {
+                    object itemLevelObj = GetMemberValue(item, "armorLevel") ?? GetMemberValue(item, "ArmorLevel") ??
+                                         GetMemberValue(item, "level") ?? GetMemberValue(item, "Level");
+                    if (itemLevelObj != null && TryConvertToInt(itemLevelObj, out int itemLevel))
+                    {
+                        armorLevel = itemLevel;
+                    }
+                }
+
+                // 方法4: 从名称解析
+                if (armorLevel <= 0)
+                {
+                    string itemName = GetItemDisplayName(metaData) ?? GetItemName(item);
+                    armorLevel = ParseArmorLevelFromName(itemName);
+                }
+
+                return armorLevel > 0 ? (ArmorLevel)Mathf.Clamp(armorLevel, 1, 8) : ArmorLevel.Level1;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[FixedArmorDetection] 从元数据获取护甲等级失败: {e.Message}");
+                return ArmorLevel.None;
+            }
+        }
+
+        /// <summary>
+        /// 从名称获取护甲等级 (回退方法)
+        /// </summary>
+        private ArmorLevel GetArmorLevelFromName(object item, ArmorPiece piece)
+        {
+            try
+            {
+                string itemName = GetItemName(item);
+                if (string.IsNullOrEmpty(itemName)) return ArmorLevel.None;
+
+                // 检查物品类型
+                string lowerName = itemName.ToLower();
+                bool isCorrectType = false;
+
+                if (piece == ArmorPiece.Body)
+                {
+                    isCorrectType = MatchesKeyword(lowerName, ArmorNameKeywords);
+                }
+                else if (piece == ArmorPiece.Helmet)
+                {
+                    isCorrectType = MatchesKeyword(lowerName, HelmetNameKeywords);
+                }
+
+                if (!isCorrectType) return ArmorLevel.None;
+
+                // 解析护甲等级
+                int level = ParseArmorLevelFromName(itemName);
+                return level > 0 ? (ArmorLevel)Mathf.Clamp(level, 1, 8) : ArmorLevel.Level1;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[FixedArmorDetection] 从名称获取护甲等级失败: {e.Message}");
+                return ArmorLevel.None;
+            }
+        }
+
+        /// <summary>
+        /// 从名称解析护甲等级
+        /// </summary>
+        private int ParseArmorLevelFromName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return 0;
+            string lowerName = name.ToLower();
+
+            // 检测六级护甲
+            if (lowerName.Contains("armorlv6") || lowerName.Contains("lv6") || lowerName.Contains("6级") ||
+                lowerName.Contains("armor6") || lowerName.Contains("level6") || lowerName.Contains("class6") ||
+                lowerName.Contains("tier6") || lowerName.Contains("六级")) return 6;
+
+            // 检测五级护甲
+            if (lowerName.Contains("armorlv5") || lowerName.Contains("lv5") || lowerName.Contains("5级") ||
+                lowerName.Contains("armor5") || lowerName.Contains("level5") || lowerName.Contains("class5") ||
+                lowerName.Contains("tier5") || lowerName.Contains("五级")) return 5;
+
+            // 检测四级护甲
+            if (lowerName.Contains("armorlv4") || lowerName.Contains("lv4") || lowerName.Contains("4级") ||
+                lowerName.Contains("armor4") || lowerName.Contains("level4") || lowerName.Contains("class4") ||
+                lowerName.Contains("tier4") || lowerName.Contains("四级")) return 4;
+
+            // 检测三级护甲
+            if (lowerName.Contains("armorlv3") || lowerName.Contains("lv3") || lowerName.Contains("3级") ||
+                lowerName.Contains("armor3") || lowerName.Contains("level3") || lowerName.Contains("class3") ||
+                lowerName.Contains("tier3") || lowerName.Contains("三级")) return 3;
+
+            // 检测二级护甲
+            if (lowerName.Contains("armorlv2") || lowerName.Contains("lv2") || lowerName.Contains("2级") ||
+                lowerName.Contains("armor2") || lowerName.Contains("level2") || lowerName.Contains("class2") ||
+                lowerName.Contains("tier2") || lowerName.Contains("二级")) return 2;
+
+            // 检测一级护甲
+            if (lowerName.Contains("armorlv1") || lowerName.Contains("lv1") || lowerName.Contains("1级") ||
+                lowerName.Contains("armor1") || lowerName.Contains("level1") || lowerName.Contains("class1") ||
+                lowerName.Contains("tier1") || lowerName.Contains("一级")) return 1;
+
+            return 0;
+        }
+
+        #region 辅助方法
+
+        private object GetSlotContent(object slot)
+        {
+            if (slot == null) return null;
+            return GetMemberValue(slot, "Content") ?? GetMemberValue(slot, "content");
+        }
+
+        private object GetMemberValue(object target, string memberName)
+        {
+            if (target == null || string.IsNullOrEmpty(memberName)) return null;
+
+            Type type = target.GetType();
+
+            // 尝试字段
+            FieldInfo field = type.GetField(memberName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (field != null)
+            {
+                try { return field.GetValue(target); } catch { }
+            }
+
+            // 尝试属性
+            PropertyInfo property = type.GetProperty(memberName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (property != null && property.CanRead)
+            {
+                try { return property.GetValue(target, null); } catch { }
+            }
+
+            return null;
+        }
+
+        private string GetItemName(object item)
+        {
+            if (item == null) return null;
+
+            // 尝试多个可能的名称字段
+            string[] nameFields = { "itemName", "ItemName", "name", "Name", "displayName", "DisplayName" };
+            foreach (string fieldName in nameFields)
+            {
+                object nameObj = GetMemberValue(item, fieldName);
+                if (nameObj is string name && !string.IsNullOrEmpty(name))
+                {
+                    return name;
+                }
+            }
+
+            // 如果是Unity对象，使用name属性
+            if (item is UnityEngine.Object unityObj)
+            {
+                return unityObj.name;
+            }
+
+            return null;
+        }
+
+        private string GetItemDisplayName(object metaData)
+        {
+            if (metaData == null) return null;
+
+            object displayName = GetMemberValue(metaData, "DisplayName") ?? GetMemberValue(metaData, "displayName");
+            return displayName as string;
+        }
+
+        private string GetTagName(object tagObj)
+        {
+            if (tagObj == null) return null;
+
+            if (tagObj is UnityEngine.Object unityObj)
+            {
+                return unityObj.name;
+            }
+            return tagObj.ToString();
+        }
+
+        private bool MatchesKeyword(string text, string[] keywords)
+        {
+            if (string.IsNullOrEmpty(text) || keywords == null) return false;
+
+            string lowerText = text.ToLower();
+            foreach (string keyword in keywords)
+            {
+                if (!string.IsNullOrEmpty(keyword) && lowerText.Contains(keyword.ToLower()))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool TryConvertToInt(object value, out int result)
+        {
+            result = 0;
+            if (value == null) return false;
+
+            try
+            {
+                if (value is int i) { result = i; return true; }
+                if (value is long l) { result = (int)l; return true; }
+                if (value is float f) { result = Mathf.RoundToInt(f); return true; }
+                if (value is double d) { result = (int)Math.Round(d); return true; }
+                if (value is string s) { return int.TryParse(s, out result); }
+
+                result = Convert.ToInt32(value);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private int ResolveItemTypeId(object item)
+        {
+            if (item == null) return 0;
+
+            // 尝试获取类型ID
+            string[] idFields = { "typeID", "TypeID", "typeId", "TypeId", "id", "Id" };
+            foreach (string fieldName in idFields)
+            {
+                if (TryGetIntMember(item, fieldName, out int typeId))
+                {
+                    return typeId;
+                }
+            }
+
+            return 0;
+        }
+
+        private bool TryGetIntMember(object target, string memberName, out int value)
+        {
+            value = 0;
+            object raw = GetMemberValue(target, memberName);
+            return TryConvertToInt(raw, out value);
+        }
+
+        #endregion
+    }
+
+
+    /// <summary>
+    /// 敌人属性修改器  - 修复版本
+    /// </summary>
+    public static class EnemyStatModifier
+    {
+        // 用于跟踪已经修改过的敌人，避免重复修改
+        private static Dictionary<CharacterMainControl, (float hpMult, float dmgMult, float spdMult)> modifiedEnemies = new Dictionary<CharacterMainControl, (float, float, float)>();
+
+        /// <summary>
+        /// 应用敌人属性倍率 - 修复版本
+        /// </summary>
+        public static void ApplyEnemyMultipliers(CharacterMainControl cmc, float hpMult, float dmgMult, float spdMult = 1f)
+        {
+            if (!cmc)
+            {
+                return;
+            }
+
+            // 先清理已销毁的敌人记录
+            CleanupDestroyedEnemies();
+
+            // 检查是否已经用相同的倍率修改过这个敌人
+            if (modifiedEnemies.ContainsKey(cmc))
+            {
+                var previousMultipliers = modifiedEnemies[cmc];
+                // 如果倍率相同，跳过重复修改
+                if (Mathf.Approximately(previousMultipliers.hpMult, hpMult) &&
+                    Mathf.Approximately(previousMultipliers.dmgMult, dmgMult) &&
+                    Mathf.Approximately(previousMultipliers.spdMult, spdMult))
+                {
+                    return;
+                }
+            }
+
+            Health health = cmc.Health;
+            if (!health)
+            {
+                return;
+            }
+
+            try
+            {
+                FieldInfo field = typeof(Health).GetField("item", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                object item = ((field != null) ? field.GetValue(health) : null);
+                if (item == null)
+                {
+                    Debug.LogWarning("[EnemyStatModifier] " + cmc.name + " has no valid item, skip multiplier application.");
+                    return;
+                }
+
+                MethodInfo getStat = item.GetType().GetMethod("GetStat", new Type[] { typeof(string) });
+                if (getStat == null)
+                {
+                    Debug.LogError("[EnemyStatModifier] Cannot find GetStat(string) method");
+                    return;
+                }
+
+                // 先移除之前的修改器（如果存在）
+                if (modifiedEnemies.ContainsKey(cmc))
+                {
+                    RemoveModifiersFromStats(cmc, item, getStat);
+                }
+
+                // 应用新的修改器
+                AddModifierToStat("MaxHealth", hpMult, cmc, item, getStat);
+                AddModifierToStat("WalkSpeed", spdMult, cmc, item, getStat);
+                AddModifierToStat("RunSpeed", spdMult, cmc, item, getStat);
+                AddModifierToStat("GunDamageMultiplier", dmgMult, cmc, item, getStat);
+                AddModifierToStat("MeleeDamageMultiplier", dmgMult, cmc, item, getStat);
+
+                // 更新当前生命值到新的最大值
+                health.SetHealth(health.MaxHealth);
+
+                // 记录修改信息
+                modifiedEnemies[cmc] = (hpMult, dmgMult, spdMult);
+
+                Debug.Log($"[EnemyStatModifier] Applied multipliers to {cmc.name}: HP={hpMult:F1}x, DMG={dmgMult:F1}x, SPD={spdMult:F1}x");
+            }
+            catch (Exception arg)
+            {
+                Debug.LogError(string.Format("[EnemyStatModifier] ApplyEnemyMultipliers error: {0}", arg));
+            }
+        }
+
+        /// <summary>
+        /// 移除之前的属性修改器
+        /// </summary>
+        private static void RemoveModifiersFromStats(CharacterMainControl cmc, object item, MethodInfo getStat)
+        {
+            try
+            {
+                string[] statNames = { "MaxHealth", "WalkSpeed", "RunSpeed", "GunDamageMultiplier", "MeleeDamageMultiplier" };
+
+                foreach (string statName in statNames)
+                {
+                    object statObj = getStat.Invoke(item, new object[] { statName });
+                    if (statObj != null)
+                    {
+                        MethodInfo clearModifiersMethod = statObj.GetType().GetMethod("ClearModifiers", new Type[] { typeof(UnityEngine.Object) });
+                        if (clearModifiersMethod != null)
+                        {
+                            clearModifiersMethod.Invoke(statObj, new object[] { cmc });
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[EnemyStatModifier] Failed to remove modifiers: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 为属性添加修改器
+        /// </summary>
+        private static void AddModifierToStat(string key, float mult, CharacterMainControl cmc, object item, MethodInfo getStat)
+        {
+            try
+            {
+                object statObj = getStat.Invoke(item, new object[] { key });
+                if (statObj != null)
+                {
+                    MethodInfo addModifierMethod = statObj.GetType().GetMethod("AddModifier", new Type[] { typeof(Modifier) });
+                    if (addModifierMethod != null)
+                    {
+                        float modifierValue = mult - 1f;
+                        if (!Mathf.Approximately(modifierValue, 0f))
+                        {
+                            addModifierMethod.Invoke(statObj, new object[]
+                            {
+                            new Modifier(ModifierType.PercentageMultiply, modifierValue, cmc)
+                            });
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[EnemyStatModifier] Failed to add modifier to {key}: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 清理已销毁敌人的记录
+        /// </summary>
+        public static void CleanupDestroyedEnemies()
+        {
+            var keysToRemove = new List<CharacterMainControl>();
+            foreach (var kvp in modifiedEnemies)
+            {
+                // 如果键（CharacterMainControl）为null，或者已经被销毁，则标记为需要移除
+                if (kvp.Key == null)
+                {
+                    keysToRemove.Add(kvp.Key);
+                }
+            }
+
+            foreach (var key in keysToRemove)
+            {
+                modifiedEnemies.Remove(key);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 永夜系统 - 使所有地图都为黑夜 - 修复版本
+    /// </summary>
+    public class NightModeSystem
+    {
+        private ModBehaviour mod;
+        private bool isNightModeEnabled = false;
+        private bool isFogInitialized = false;
+
+        // 永夜配置
+        private float fogDensity = 0.1f;
+        private Color fogColor = new Color(0.10f, 0.11f, 0.12f);
+        private float ambientIntensity = 0.03f;
+
+        // 时间控制相关变量
+        private float originalTimeScale = 60f; // 保存原始时间流速
+        private float nightTimeScale = 6f; // 修改：游戏内10秒=现实1秒，即时间流速为6 (60/10=6)
+        private float lastTimeCheck = 0f;
+        private float timeCheckInterval = 10f; // 每10秒检查一次时间流速
+
+        // 实验室地图处理
+        private string currentLabScene = "";
+        private bool isInLabScene = false;
+        private float lastLabCheckTime = 0f;
+        private float labCheckInterval = 2f; // 实验室地图每2秒检查一次
+
+        // 环境重置检测
+        private float lastEnvironmentCheck = 0f;
+        private float environmentCheckInterval = 5f;
+
+        public NightModeSystem(ModBehaviour modBehaviour)
+        {
+            mod = modBehaviour;
+        }
+
+        public void SetNightModeEnabled(bool enabled)
+        {
+            isNightModeEnabled = enabled;
+            if (enabled)
+            {
+                ApplyNightEnvironment();
+                // 强制重置初始化状态，确保重新应用
+                isFogInitialized = false;
+            }
+            else
+            {
+                ResetEnvironment();
+            }
+        }
+
+        public bool IsNightModeEnabled()
+        {
+            return isNightModeEnabled;
+        }
+
+        public void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            if (isNightModeEnabled)
+            {
+                string sceneName = scene.name;
+
+                // 检测实验室地图
+                bool wasInLab = isInLabScene;
+                isInLabScene = IsLabScene(sceneName);
+
+                if (isInLabScene)
+                {
+                    currentLabScene = sceneName;
+                    Debug.Log($"[永夜模式] 进入实验室地图: {sceneName}");
+
+                    // 实验室地图需要特殊处理
+                    mod.StartCoroutine(DelayedLabSceneInitialization(sceneName));
+                }
+                else
+                {
+                    // 普通地图处理
+                    mod.StartCoroutine(DelayedSceneInitialization(sceneName));
+                }
+
+                // 重置环境初始化状态，确保重新应用
+                isFogInitialized = false;
+            }
+            else
+            {
+                ResetEnvironment();
+            }
+        }
+
+        // 延迟的实验室场景初始化
+        private IEnumerator DelayedLabSceneInitialization(string sceneName)
+        {
+            // 实验室地图需要更长的等待时间
+            yield return new WaitForSeconds(2f);
+
+            if (isNightModeEnabled && isInLabScene)
+            {
+                ApplyNightEnvironment();
+                SetFixedNightTime(); // 只在场景加载时设置一次固定时间
+                SetTimeScale(); // 设置时间流速
+                isFogInitialized = true;
+
+                Debug.Log($"[永夜模式] 实验室地图永夜效果已应用: {sceneName}");
+            }
+        }
+
+        // 延迟的普通场景初始化
+        private IEnumerator DelayedSceneInitialization(string sceneName)
+        {
+            yield return new WaitForSeconds(1f);
+
+            if (isNightModeEnabled && !isInLabScene)
+            {
+                ApplyNightEnvironment();
+                SetFixedNightTime(); // 只在场景加载时设置一次固定时间
+                SetTimeScale(); // 设置时间流速
+                isFogInitialized = true;
+
+                Debug.Log($"[永夜模式] 普通地图永夜效果已应用: {sceneName}");
+            }
+        }
+
+        // 检测是否为实验室地图
+        private bool IsLabScene(string sceneName)
+        {
+            return sceneName == "Level_JLab_1" || sceneName == "Level_JLab_2" ||
+                   sceneName.ToLower().Contains("jlab") || sceneName.ToLower().Contains("lab");
+        }
+
+        // 增强的更新方法，用于持续控制时间和检测环境重置
+        public void Update()
+        {
+            if (!isNightModeEnabled) return;
+
+            float currentTime = Time.time;
+
+            // 定期检查并设置时间流速（但不重置时间）
+            if (currentTime - lastTimeCheck > timeCheckInterval)
+            {
+                lastTimeCheck = currentTime;
+                SetTimeScale(); // 只设置时间流速，不重置时间
+            }
+
+            // 实验室地图特殊处理：更频繁的检查
+            if (isInLabScene && currentTime - lastLabCheckTime > labCheckInterval)
+            {
+                lastLabCheckTime = currentTime;
+                HandleLabSceneEnvironment();
+            }
+
+            // 环境重置检测（不包括时间重置）
+            if (currentTime - lastEnvironmentCheck > environmentCheckInterval)
+            {
+                lastEnvironmentCheck = currentTime;
+                CheckAndFixEnvironment();
+            }
+        }
+
+        // 实验室地图环境处理
+        private void HandleLabSceneEnvironment()
+        {
+            if (!isNightModeEnabled || !isInLabScene) return;
+
+            // 检查当前场景是否仍然是实验室
+            string currentScene = SceneManager.GetActiveScene().name;
+            if (currentScene != currentLabScene)
+            {
+                // 实验室地图切换
+                currentLabScene = currentScene;
+                isFogInitialized = false;
+                mod.StartCoroutine(DelayedLabSceneInitialization(currentScene));
+                return;
+            }
+
+            // 强制重新应用实验室环境（但不重置时间）
+            if (!isFogInitialized)
+            {
+                ApplyNightEnvironment();
+                // 注意：这里不调用 SetFixedNightTime()，避免重置时间
+                isFogInitialized = true;
+            }
+        }
+
+        // 检查和修复环境设置（不包含时间重置）
+        private void CheckAndFixEnvironment()
+        {
+            if (!isNightModeEnabled) return;
+
+            // 检查雾效是否被重置
+            if (!RenderSettings.fog || RenderSettings.fogMode != FogMode.Exponential)
+            {
+                Debug.Log("[永夜模式] 检测到雾效被重置，重新应用...");
+                SetNightEnvironment();
+            }
+
+            // 检查环境光是否被重置
+            if (RenderSettings.ambientIntensity > 0.1f)
+            {
+                Debug.Log("[永夜模式] 检测到环境光被重置，重新应用...");
+                RenderSettings.ambientIntensity = ambientIntensity;
+            }
+        }
+
+        private void ApplyNightEnvironment()
+        {
+            if (!IsGameMapScene(SceneManager.GetActiveScene().name)) return;
+
+            // 直接应用，不等待协程
+            SetNightEnvironment();
+
+            // 对于实验室地图，可能需要多次尝试
+            if (isInLabScene)
+            {
+                mod.StartCoroutine(RetryLabEnvironmentSetup());
+            }
+        }
+
+        // 实验室环境设置重试机制
+        private IEnumerator RetryLabEnvironmentSetup()
+        {
+            int retryCount = 0;
+            int maxRetries = 3;
+
+            while (retryCount < maxRetries && isNightModeEnabled && isInLabScene)
+            {
+                yield return new WaitForSeconds(1f);
+
+                // 检查并重新应用环境设置
+                if (!RenderSettings.fog || RenderSettings.ambientIntensity > 0.1f)
+                {
+                    SetNightEnvironment();
+                    retryCount++;
+                    Debug.Log($"[永夜模式] 实验室环境设置重试 {retryCount}/{maxRetries}");
+                }
+                else
+                {
+                    break; // 环境设置成功，退出重试
+                }
+            }
+        }
+
+        private void SetNightEnvironment()
+        {
+            try
+            {
+                RenderSettings.ambientIntensity = ambientIntensity;
+                RenderSettings.reflectionIntensity = 0.3f;
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.Exponential;
+                RenderSettings.fogDensity = fogDensity;
+                RenderSettings.fogColor = fogColor;
+                RenderSettings.fogStartDistance = 0f;
+                RenderSettings.fogEndDistance = 50f;
+
+                Debug.Log("[永夜模式] 环境设置已应用");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[永夜模式] 设置环境失败: {ex.Message}");
+            }
+        }
+
+        private void SetFixedNightTime()
+        {
+            try
+            {
+                if (GameClock.Instance != null)
+                {
+                    System.TimeSpan time = new System.TimeSpan(0, 0, 0); // 0:00 黑夜
+                    GameClock.Instance.StepTimeTil(time);
+                    Debug.Log("[永夜模式] 时间已设置为0:00");
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[永夜模式] 设置固定时间失败: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 设置时间流速为游戏内10秒=现实1秒
+        /// 即时间流速为6 (60/10=6)
+        /// 注意：这个方法现在只设置时间流速，不重置时间
+        /// </summary>
+        private void SetTimeScale()
+        {
+            try
+            {
+                if (GameClock.Instance != null)
+                {
+                    var gameClockType = GameClock.Instance.GetType();
+
+                    // 查找clockTimeScale字段
+                    var timeScaleField = gameClockType.GetField("clockTimeScale",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic |
+                        System.Reflection.BindingFlags.Public);
+
+                    if (timeScaleField != null && timeScaleField.FieldType == typeof(float))
+                    {
+                        // 如果是第一次设置，保存原始流速
+                        if (originalTimeScale == 60f)
+                        {
+                            originalTimeScale = (float)timeScaleField.GetValue(GameClock.Instance);
+                            Debug.Log($"[永夜模式] 保存原始时间流速: {originalTimeScale}");
+                        }
+
+                        // 设置新的时间流速：6 = 60/10，即现实1秒=游戏内10秒
+                        timeScaleField.SetValue(GameClock.Instance, nightTimeScale);
+
+                        // 记录调试信息
+                        if (Time.frameCount % 300 == 0) // 每300帧记录一次，避免日志过多
+                        {
+                            Debug.Log($"[永夜模式] 时间流速设置为: {nightTimeScale} (现实1秒=游戏内10秒)");
+                        }
+                    }
+                    else
+                    {
+                        // 如果找不到clockTimeScale字段，尝试其他可能的字段名
+                        var alternativeFields = new[] { "timeScale", "gameTimeScale", "timeMultiplier", "clockSpeed" };
+                        foreach (var fieldName in alternativeFields)
+                        {
+                            var field = gameClockType.GetField(fieldName,
+                                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic |
+                                System.Reflection.BindingFlags.Public);
+
+                            if (field != null && field.FieldType == typeof(float))
+                            {
+                                if (originalTimeScale == 60f)
+                                {
+                                    originalTimeScale = (float)field.GetValue(GameClock.Instance);
+                                    Debug.Log($"[永夜模式] 通过字段 '{fieldName}' 保存原始时间流速: {originalTimeScale}");
+                                }
+
+                                field.SetValue(GameClock.Instance, nightTimeScale);
+
+                                if (Time.frameCount % 300 == 0)
+                                {
+                                    Debug.Log($"[永夜模式] 通过字段 '{fieldName}' 设置时间流速为: {nightTimeScale}");
+                                }
+                                break;
+                            }
+                        }
+                    }
+
+                    // 注意：移除了 SetFixedNightTime() 调用，不再重置时间
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[永夜模式] 设置时间流速失败: " + ex.Message);
+            }
+        }
+
+        private void ResetEnvironment()
+        {
+            try
+            {
+                RenderSettings.fog = false;
+                RenderSettings.ambientIntensity = 1f;
+                isFogInitialized = false;
+
+                // 恢复原始时间流速
+                RestoreTimeScale();
+
+                Debug.Log($"[永夜模式] 环境设置已重置");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"[永夜模式] 重置环境失败: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 恢复原始时间流速
+        /// </summary>
+        private void RestoreTimeScale()
+        {
+            try
+            {
+                if (GameClock.Instance != null && originalTimeScale != 60f)
+                {
+                    var gameClockType = GameClock.Instance.GetType();
+
+                    var timeScaleField = gameClockType.GetField("clockTimeScale",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic |
+                        System.Reflection.BindingFlags.Public);
+
+                    if (timeScaleField != null && timeScaleField.FieldType == typeof(float))
+                    {
+                        timeScaleField.SetValue(GameClock.Instance, originalTimeScale);
+                        Debug.Log($"[永夜模式] 恢复时间流速为: {originalTimeScale}");
+                    }
+                    else
+                    {
+                        // 尝试其他可能的字段名
+                        var alternativeFields = new[] { "timeScale", "gameTimeScale", "timeMultiplier", "clockSpeed" };
+                        foreach (var fieldName in alternativeFields)
+                        {
+                            var field = gameClockType.GetField(fieldName,
+                                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic |
+                                System.Reflection.BindingFlags.Public);
+
+                            if (field != null && field.FieldType == typeof(float))
+                            {
+                                field.SetValue(GameClock.Instance, originalTimeScale);
+                                Debug.Log($"[永夜模式] 通过字段 '{fieldName}' 恢复时间流速");
+                                break;
+                            }
+                        }
+                    }
+
+                    originalTimeScale = 60f; // 重置
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[永夜模式] 恢复时间流速失败: {ex.Message}");
+            }
+        }
+
+        private bool IsGameMapScene(string sceneName)
+        {
+            string text = sceneName.ToLower();
+            string[] excludedScenes = {
+        "menu", "lobby", "base", "home", "loading",
+        "prologue", "tutorial", "intro"
+    };
+
+            // 明确识别实验室地图
+            if (IsLabScene(sceneName))
+            {
+                return true;
+            }
+
+            foreach (string excluded in excludedScenes)
+            {
+                if (text.Contains(excluded))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 撤离点限制系统 - 根据不同地图应用不同限制
+    /// </summary>
+    public class ExtractionPointSystem
+    {
+        private ModBehaviour mod;
+        private bool isExtractionLimited = false;
+
+        // 撤离点系统字段
+        private List<GameObject> allExtractionPoints = new List<GameObject>();
+        private List<GameObject> activeExtractionPoints = new List<GameObject>(); // 改为列表支持多个撤离点
+        private bool hasInitialized = false;
+
+        // 地图特定的撤离点限制配置
+        private Dictionary<string, int> mapExtractionLimits = new Dictionary<string, int>
+    {
+        {"Level_Farm_01", 3},        // 农场镇：6个撤离点限制为3个（折半）
+        {"Level_JLab_1", 1},         // 实验室：限制为1个撤离点
+        {"Level_JLab_2", 1},         // 新增：实验室下层也限制为1个撤离点
+        {"Level_HiddenWarehouse", 0}, // 仓库区：0表示不做限制
+        {"Level_GroundZero_1", 0},   // 零号区：0表示不做限制
+        {"Level_StormZone_1", 1}     // 风暴区：默认限制为1个
+    };
+
+        public ExtractionPointSystem(ModBehaviour modBehaviour)
+        {
+            mod = modBehaviour;
+        }
+
+        public void SetExtractionLimited(bool limited)
+        {
+            isExtractionLimited = limited;
+            if (!limited)
+            {
+                ResetExtractionSystem();
+            }
+        }
+
+        public bool IsExtractionLimited()
+        {
+            return isExtractionLimited;
+        }
+
+        public void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            if (!isExtractionLimited) return;
+
+            string sceneName = scene.name;
+            if (!mapExtractionLimits.ContainsKey(sceneName) || mapExtractionLimits[sceneName] == 0)
+            {
+                // 该地图不做限制或不在配置中
+                return;
+            }
+
+            hasInitialized = false;
+            allExtractionPoints.Clear();
+            activeExtractionPoints.Clear();
+
+            if (IsGameMap(sceneName))
+            {
+                mod.StartCoroutine(ProcessGameMap(sceneName));
+            }
+        }
+
+        public void Update()
+        {
+            if (!isExtractionLimited) return;
+            if (!hasInitialized) return;
+        }
+
+        private IEnumerator ProcessGameMap(string sceneName)
+        {
+            yield return new WaitForSeconds(3f);
+
+            FindAllExtractionPoints();
+            int limit = mapExtractionLimits[sceneName];
+
+            if (allExtractionPoints.Count > limit && limit > 0) // 只有在有多个撤离点且需要限制时才选择
+            {
+                SelectActiveExtractionPoints(limit);
+                SetupActiveExtractionPoints();
+                ShowExtractionInfo(sceneName, limit);
+                hasInitialized = true;
+            }
+            else if (allExtractionPoints.Count <= limit || limit == 0)
+            {
+                // 撤离点数量不超过限制或不限制，全部可用
+                activeExtractionPoints = new List<GameObject>(allExtractionPoints);
+                ShowNoLimitInfo(sceneName);
+                hasInitialized = true;
+            }
+        }
+
+        private void FindAllExtractionPoints()
+        {
+            allExtractionPoints.Clear();
+
+            // 更精确的撤离点查找
+            GameObject[] allObjects = UnityEngine.Object.FindObjectsOfType<GameObject>();
+
+            foreach (GameObject obj in allObjects)
+            {
+                if (obj == null || !obj.activeInHierarchy) continue;
+
+                // 检查是否有碰撞体
+                Collider collider = obj.GetComponent<Collider>();
+                if (collider == null) continue;
+
+                string name = obj.name.ToLower();
+
+                // 更精确的撤离点识别
+                bool isExtractionPoint =
+                    (name.Contains("exit") && !name.Contains("fire")) ||
+                    (name.Contains("extract") && !name.Contains("text")) ||
+                    (name.Contains("evac") && !name.Contains("deevac")) ||
+                    name.Contains("exfil") ||
+                    name.Contains("撤离");
+
+                // 检查位置是否合理（不在空中或地下）
+                if (isExtractionPoint && IsValidExtractionPosition(obj.transform.position))
+                {
+                    allExtractionPoints.Add(obj);
+                }
+            }
+        }
+
+        private bool IsValidExtractionPosition(Vector3 position)
+        {
+            // 简单的合理性检查
+            return position.y > -10f && position.y < 1000f;
+        }
+
+        private void SelectActiveExtractionPoints(int limit)
+        {
+            if (allExtractionPoints.Count == 0) return;
+
+            // 创建一个临时列表用于选择
+            List<GameObject> availablePoints = new List<GameObject>(allExtractionPoints);
+            activeExtractionPoints.Clear();
+
+            // 优先选择名称中包含特定关键词的撤离点
+            GameObject mainPoint = availablePoints.Find(p =>
+                p.name.ToLower().Contains("main") ||
+                p.name.ToLower().Contains("primary"));
+
+            if (mainPoint != null)
+            {
+                activeExtractionPoints.Add(mainPoint);
+                availablePoints.Remove(mainPoint);
+            }
+
+            // 随机选择剩余的点直到达到限制数量
+            while (activeExtractionPoints.Count < limit && availablePoints.Count > 0)
+            {
+                int index = UnityEngine.Random.Range(0, availablePoints.Count);
+                activeExtractionPoints.Add(availablePoints[index]);
+                availablePoints.RemoveAt(index);
+            }
+        }
+
+        private void SetupActiveExtractionPoints()
+        {
+            foreach (var point in activeExtractionPoints)
+            {
+                if (point == null) continue;
+
+                // 为活跃撤离点添加标记组件
+                ExtractionPointMarker marker = point.AddComponent<ExtractionPointMarker>();
+                marker.Initialize(this);
+            }
+        }
+
+        private void ShowExtractionInfo(string sceneName, int limit)
+        {
+            try
+            {
+                CharacterMainControl main = CharacterMainControl.Main;
+                if (main != null)
+                {
+                    string sceneDisplayName = GetSceneDisplayName(sceneName);
+                    string message = mod.UseEnglish ?
+                        $"Top Secret: {limit} extraction points available in {sceneDisplayName}" :
+                        $"绝密难度：{sceneDisplayName}中 {limit} 个撤离点可用";
+
+                    main.PopText(message, 6f);
+                    Debug.Log($"[撤离点系统] 地图 {sceneName} 已选择 {activeExtractionPoints.Count} 个撤离点，总撤离点数量: {allExtractionPoints.Count}");
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[撤离点提示] 显示信息失败: " + ex.Message);
+            }
+        }
+
+        private void ShowNoLimitInfo(string sceneName)
+        {
+            try
+            {
+                CharacterMainControl main = CharacterMainControl.Main;
+                if (main != null)
+                {
+                    string sceneDisplayName = GetSceneDisplayName(sceneName);
+                    string message = mod.UseEnglish ?
+                        $"Top Secret: All extraction points available in {sceneDisplayName}" :
+                        $"绝密难度：{sceneDisplayName}中所有撤离点可用";
+
+                    main.PopText(message, 4f);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[撤离点提示] 显示信息失败: " + ex.Message);
+            }
+        }
+
+        private string GetSceneDisplayName(string sceneName)
+        {
+            // 场景名称映射
+            Dictionary<string, string> sceneNameMap = new Dictionary<string, string>
+        {
+            {"Level_Farm_01", "农场镇"},
+            {"Level_HiddenWarehouse", "仓库区"},
+            {"Level_GroundZero_1", "零号区"},
+            {"Level_JLab_1", "J-lab实验室上层"},
+            {"Level_JLab_2", "J-lab实验室下层"}, // 新增实验室下层映射
+            {"Level_StormZone_1", "风暴区"}
+        };
+
+            if (mod.UseEnglish)
+            {
+                // 英文名称映射
+                Dictionary<string, string> englishNameMap = new Dictionary<string, string>
+            {
+                {"Level_Farm_01", "Farm Town"},
+                {"Level_HiddenWarehouse", "Warehouse Area"},
+                {"Level_GroundZero_1", "Ground Zero"},
+                {"Level_JLab_1", "J-Lab Upper"},
+                {"Level_JLab_2", "J-Lab Lower"}, // 新增实验室下层英文映射
+                {"Level_StormZone_1", "Storm Zone"}
+            };
+                return englishNameMap.ContainsKey(sceneName) ? englishNameMap[sceneName] : sceneName;
+            }
+            else
+            {
+                return sceneNameMap.ContainsKey(sceneName) ? sceneNameMap[sceneName] : sceneName;
+            }
+        }
+
+        private void ResetExtractionSystem()
+        {
+            // 移除所有标记组件
+            foreach (GameObject point in allExtractionPoints)
+            {
+                if (point != null)
+                {
+                    ExtractionPointMarker marker = point.GetComponent<ExtractionPointMarker>();
+                    if (marker != null)
+                    {
+                        UnityEngine.Object.Destroy(marker);
+                    }
+                }
+            }
+
+            allExtractionPoints.Clear();
+            activeExtractionPoints.Clear();
+            hasInitialized = false;
+        }
+
+        private bool IsGameMap(string sceneName)
+        {
+            return !sceneName.Contains("Menu") && !sceneName.Contains("Lobby") &&
+                   !sceneName.Contains("Base") && !sceneName.Contains("Loading");
+        }
+
+        // 撤离点标记组件
+        public class ExtractionPointMarker : MonoBehaviour
+        {
+            private ExtractionPointSystem system;
+            private bool playerInRange = false;
+
+            public void Initialize(ExtractionPointSystem extractionSystem)
+            {
+                system = extractionSystem;
+            }
+
+            private void OnTriggerEnter(Collider other)
+            {
+                if (IsPlayerObject(other.gameObject))
+                {
+                    playerInRange = true;
+                    ShowActiveExtractionMessage();
+                }
+            }
+
+            private void OnTriggerExit(Collider other)
+            {
+                if (IsPlayerObject(other.gameObject))
+                {
+                    playerInRange = false;
+                }
+            }
+
+            private void ShowActiveExtractionMessage()
+            {
+                try
+                {
+                    CharacterMainControl main = CharacterMainControl.Main;
+                    if (main != null)
+                    {
+                        string message = system.mod.UseEnglish ?
+                            "Active Extraction Point (Top Secret)" :
+                            "可撤离点（绝密难度）";
+                        main.PopText(message, 3f);
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogError("[撤离点标记] 显示消息失败: " + ex.Message);
+                }
+            }
+
+            private bool IsPlayerObject(GameObject obj)
+            {
+                if (obj == null) return false;
+                if (obj.CompareTag("Player")) return true;
+
+                string name = obj.name.ToLower();
+                if (name.Contains("player") || name.Contains("character")) return true;
+
+                Transform parent = obj.transform.parent;
+                while (parent != null)
+                {
+                    if (parent.CompareTag("Player")) return true;
+                    parent = parent.parent;
+                }
+
+                return false;
+            }
         }
     }
 
@@ -390,6 +2051,38 @@ namespace MapLevel
 
             return (finalLoot, finalQuality);
         }
+
+        // 新增：获取敌人属性倍率 - 修改：由相加改为相乘
+        public (float healthMultiplier, float damageMultiplier, float speedMultiplier) GetEnemyStatMultipliers(float baseHealth, float baseDamage, float baseSpeed)
+        {
+            if (config == null) return (baseHealth, baseDamage, baseSpeed);
+
+            float normalizedScore = (playerScore - minScore) / (maxScore - minScore);
+            float statMultiplier = 1.0f;
+
+            float adjustedStrength = config.enemyStatAdjustStrength * 0.5f; // 降低50%的调整强度
+
+            if (config.highScoreHigherDifficulty)
+            {
+                statMultiplier = Mathf.Lerp(1.0f, 1.0f + adjustedStrength, normalizedScore);
+            }
+            else
+            {
+                statMultiplier = Mathf.Lerp(1.0f + adjustedStrength, 1.0f, normalizedScore);
+            }
+
+            // 应用相乘调整
+            float finalHealth = baseHealth;
+            float finalDamage = baseDamage;
+            float finalSpeed = baseSpeed;
+
+            // 限制在最小和最大倍率范围内
+            finalHealth = Mathf.Clamp(finalHealth, config.minEnemyStatMultiplier, config.maxEnemyStatMultiplier);
+            finalDamage = Mathf.Clamp(finalDamage, config.minEnemyStatMultiplier, config.maxEnemyStatMultiplier);
+            finalSpeed = Mathf.Clamp(finalSpeed, config.minEnemyStatMultiplier, config.maxEnemyStatMultiplier);
+
+            return (finalHealth, finalDamage, finalSpeed);
+        }
     }
 
     /// <summary>
@@ -442,6 +2135,14 @@ namespace MapLevel
         public bool IsModEnabled()
         {
             return isModEnabled;
+        }
+
+        /// <summary>
+        /// 获取语言设置（公共访问方法）
+        /// </summary>
+        public bool UseEnglish
+        {
+            get { return useEnglish; }
         }
 
         /// <summary>
@@ -874,14 +2575,20 @@ namespace MapLevel
         // 新增：延迟检查协程引用
         private Coroutine delayedExtractCheckCoroutine = null;
 
+        // 新增：简单菜单触发间隔控制
+        private float lastSimpleMenuCloseTime = 0f;
+        private const float SIMPLE_MENU_COOLDOWN = 15f; // 15秒冷却时间
+
         // 场景名称映射表
         private Dictionary<string, string> sceneNameMap = new Dictionary<string, string>
         {
             {"Base_SceneV2", "基地"},
+              {"Level_HiddenWarehouse__CellarUnderGround", "地下基地"}, // 添加新的基地场景
             {"Level_Farm_01", "农场镇"},
             {"Level_HiddenWarehouse", "仓库区"},
             {"Level_GroundZero_1", "零号区"},
-            {"Level_JLab_1", "J-lab实验室"},
+            {"Level_JLab_1", "J-lab实验室上层"},
+            {"Level_JLab_2", "J-lab实验室下层"}, // 新增实验室下层映射
             {"Level_StormZone_1", "风暴区"}
         };
 
@@ -924,32 +2631,116 @@ namespace MapLevel
         private DateTime lastSettingsModTime = DateTime.MinValue;
         #endregion
 
-        #region 防弹衣物品ID映射
+        #region 新增系统
+        // 新增：永夜系统和撤离点系统
+        private NightModeSystem nightModeSystem;
+        private ExtractionPointSystem extractionSystem;
+
+       
+        // 修复的护甲检测系统
+        private FixedArmorDetectionSystem fixedArmorDetectionSystem;
+        #endregion
+
+        #region 敌人属性修改系统
+        private float lastEnemyStatApplyTime = 0f;
+        private float enemyStatApplyInterval = 15f; // 每15秒检查一次
+        #endregion
+
+        #region 增强的敌人识别系统
         /// <summary>
-        /// 防弹衣物品ID映射
+        /// 增强的敌人识别方法 - 精确识别敌对单位
         /// </summary>
-        private Dictionary<int, ArmorLevel> armorIDMapping = new Dictionary<int, ArmorLevel>
+        private bool IsHostileEnemy(CharacterMainControl character)
         {
-            // 1级防弹衣
-            {32, ArmorLevel.Level1},
-            {307, ArmorLevel.Level1},
-            // 2级防弹衣
-            {33, ArmorLevel.Level2},
-            // 3级防弹衣
-            {3, ArmorLevel.Level3},
-            {1139, ArmorLevel.Level3}, // 重型
-            {1142, ArmorLevel.Level3}, // 作战
-            // 4级防弹衣
-            {34, ArmorLevel.Level4},
-            {1138, ArmorLevel.Level4}, // 重型
-            {1140, ArmorLevel.Level4}, // 作战
-            // 5级防弹衣
-            {35, ArmorLevel.Level5},
-            {1137, ArmorLevel.Level5}, // 重型
-            {1141, ArmorLevel.Level5}, // 作战
-            // 6级防弹衣
-            {885, ArmorLevel.Level6}
-        };
+            if (character == null) return false;
+
+            // 方法1：直接检查是否是玩家控制的主角
+            if (IsPlayerCharacter(character)) return false;
+
+            // 方法2：通过LevelManager检查
+            if (IsMainPlayer(character)) return false;
+
+            return true;
+        }
+
+        /// <summary>
+        /// 检查是否是玩家控制的主角
+        /// </summary>
+        private bool IsPlayerCharacter(CharacterMainControl character)
+        {
+            try
+            {
+                // 方法1：通过LevelManager检查
+                var mainCharacter = LevelManager.Instance?.MainCharacter;
+                if (mainCharacter != null && character == mainCharacter)
+                {
+                    return true;
+                }
+
+                // 方法2：检查是否是玩家对象
+                if (character.CompareTag("Player"))
+                {
+                    return true;
+                }
+
+                // 方法3：检查名称包含玩家相关关键词
+                string charName = character.name.ToLower();
+                string[] playerKeywords = { "player", "maincharacter", "主角", "玩家" };
+                if (playerKeywords.Any(keyword => charName.Contains(keyword)))
+                {
+                    return true;
+                }
+
+                // 方法4：检查是否有玩家特有的组件
+                var components = character.GetComponents<MonoBehaviour>();
+                var playerSpecificComponents = components.Where(c =>
+                    c != null && c.GetType().Name.ToLower().Contains("player"));
+                if (playerSpecificComponents.Any())
+                {
+                    return true;
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[MapLevel] 检查玩家角色失败: {e.Message}");
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 检查是否是主角
+        /// </summary>
+        private bool IsMainPlayer(CharacterMainControl character)
+        {
+            try
+            {
+                var mainChar = CharacterMainControl.Main;
+                if (mainChar != null)
+                {
+                    // 通过实例ID比较
+                    if (character.GetInstanceID() == mainChar.GetInstanceID())
+                        return true;
+
+                    // 通过游戏对象比较
+                    if (character.gameObject == mainChar.gameObject)
+                        return true;
+                }
+
+                // 检查LevelManager中的主角
+                var levelManagerMain = LevelManager.Instance?.MainCharacter;
+                if (levelManagerMain != null && character == levelManagerMain)
+                    return true;
+
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[MapLevel] 检查主角失败: {e.Message}");
+            }
+
+            return false;
+        }
+
         #endregion
 
         void Awake()
@@ -982,10 +2773,21 @@ namespace MapLevel
             hiddenScore.config = modConfig.hiddenScoreConfig;
             SceneManager.sceneLoaded += OnSceneLoaded;
 
+            // 新增：初始化新系统
+            nightModeSystem = new NightModeSystem(this);
+            extractionSystem = new ExtractionPointSystem(this);
+            fixedArmorDetectionSystem = gameObject.AddComponent<FixedArmorDetectionSystem>();
+            fixedArmorDetectionSystem.Initialize(this);
+
+            // 应用配置
+            nightModeSystem.SetNightModeEnabled(modConfig.enableNightMode);
+            extractionSystem.SetExtractionLimited(modConfig.enableExtractionLimit && currentDifficulty == MapDifficulty.TopSecret);
+
             // 优化：降低协程执行频率
             StartCoroutine(AIConfigMonitorRoutine());
             StartCoroutine(HiddenScoreMonitorRoutine());
             StartCoroutine(PlayerStatusMonitorRoutine());
+            StartCoroutine(EnemyStatMonitorRoutine()); // 新增：敌人属性修改监控
 
             InitializeGUIStyles();
             Debug.Log("[MapLevel] 初始化完成");
@@ -1021,7 +2823,10 @@ namespace MapLevel
                     bool inArmorSection = false;
                     bool inGlassCannonSection = false;
                     bool inTopBulletSection = false;
+                    bool inEnemyStatSection = false;
                     bool inCustomPresetsSection = false;
+                    bool inNightModeSection = false;
+                    bool inExtractionSection = false;
                     int currentPresetIndex = -1;
 
                     foreach (string line in configLines)
@@ -1039,6 +2844,9 @@ namespace MapLevel
                             inArmorSection = currentSection == "[armorconfig]";
                             inGlassCannonSection = currentSection == "[glasscannonconfig]";
                             inTopBulletSection = currentSection == "[topbulletconfig]";
+                            inEnemyStatSection = currentSection == "[enemystatconfig]";
+                            inNightModeSection = currentSection == "[nightmode]";
+                            inExtractionSection = currentSection == "[extractionlimit]";
                             inCustomPresetsSection = currentSection.StartsWith("[custompreset");
 
                             if (inCustomPresetsSection)
@@ -1155,6 +2963,16 @@ namespace MapLevel
                                     case "MaxVisionMultiplier":
                                         if (float.TryParse(value, out float maxVision)) config.maxVisionMultiplier = maxVision;
                                         break;
+                                    // 新增：敌人属性调整强度
+                                    case "EnemyStatAdjustStrength":
+                                        if (float.TryParse(value, out float enemyStatStrength)) config.enemyStatAdjustStrength = enemyStatStrength;
+                                        break;
+                                    case "MinEnemyStatMultiplier":
+                                        if (float.TryParse(value, out float minEnemyStat)) config.minEnemyStatMultiplier = minEnemyStat;
+                                        break;
+                                    case "MaxEnemyStatMultiplier":
+                                        if (float.TryParse(value, out float maxEnemyStat)) config.maxEnemyStatMultiplier = maxEnemyStat;
+                                        break;
                                     // 新增：隐藏分范围设置
                                     case "HiddenScoreMin":
                                         if (float.TryParse(value, out float minScore)) hiddenScore.minScore = minScore;
@@ -1175,23 +2993,18 @@ namespace MapLevel
                                     case "ShowRestrictionNotifications":
                                         if (bool.TryParse(value, out bool showNotify)) config.showRestrictionNotifications = showNotify;
                                         break;
-                                    case "NormalMinArmor":
-                                        if (int.TryParse(value, out int normalMin)) config.normalMinArmor = normalMin;
+                                    // 更新为战备配置
+                                    case "NormalMaxTotalArmor":
+                                        if (int.TryParse(value, out int normalMax)) config.normalMaxTotalArmor = normalMax;
                                         break;
-                                    case "NormalMaxArmor":
-                                        if (int.TryParse(value, out int normalMax)) config.normalMaxArmor = normalMax;
+                                    case "ConfidentialMinTotalArmor":
+                                        if (int.TryParse(value, out int confMin)) config.confidentialMinTotalArmor = confMin;
                                         break;
-                                    case "ConfidentialMinArmor":
-                                        if (int.TryParse(value, out int confMin)) config.confidentialMinArmor = confMin;
+                                    case "TopSecretMinTotalArmor":
+                                        if (int.TryParse(value, out int topMin)) config.topSecretMinTotalArmor = topMin;
                                         break;
-                                    case "ConfidentialMaxArmor":
-                                        if (int.TryParse(value, out int confMax)) config.confidentialMaxArmor = confMax;
-                                        break;
-                                    case "TopSecretMinArmor":
-                                        if (int.TryParse(value, out int topMin)) config.topSecretMinArmor = topMin;
-                                        break;
-                                    case "TopSecretMaxArmor":
-                                        if (int.TryParse(value, out int topMax)) config.topSecretMaxArmor = topMax;
+                                    case "GlassCannonMaxTotalArmor":
+                                        if (int.TryParse(value, out int glassMax)) config.glassCannonMaxTotalArmor = glassMax;
                                         break;
                                 }
                             }
@@ -1212,6 +3025,67 @@ namespace MapLevel
                                 {
                                     case "Enabled":
                                         if (bool.TryParse(value, out bool enabled)) config.enabled = enabled;
+                                        break;
+                                }
+                            }
+                            else if (inEnemyStatSection)
+                            {
+                                var config = modConfig.enemyStatConfig;
+                                switch (key)
+                                {
+                                    case "EnableEnemyStatModification":
+                                        if (bool.TryParse(value, out bool enableStat)) config.enableEnemyStatModification = enableStat;
+                                        break;
+                                    case "ApplyToExistingEnemies":
+                                        if (bool.TryParse(value, out bool applyExisting)) config.applyToExistingEnemies = applyExisting;
+                                        break;
+                                    case "EnableHiddenScoreEffect":
+                                        if (bool.TryParse(value, out bool enableHiddenScoreEffect)) config.enableHiddenScoreEffect = enableHiddenScoreEffect;
+                                        break;
+                                    case "NormalHealthMultiplier":
+                                        if (float.TryParse(value, out float normalHp)) config.normalHealthMultiplier = normalHp;
+                                        break;
+                                    case "NormalDamageMultiplier":
+                                        if (float.TryParse(value, out float normalDmg)) config.normalDamageMultiplier = normalDmg;
+                                        break;
+                                    case "NormalSpeedMultiplier":
+                                        if (float.TryParse(value, out float normalSpd)) config.normalSpeedMultiplier = normalSpd;
+                                        break;
+                                    case "ConfidentialHealthMultiplier":
+                                        if (float.TryParse(value, out float confHp)) config.confidentialHealthMultiplier = confHp;
+                                        break;
+                                    case "ConfidentialDamageMultiplier":
+                                        if (float.TryParse(value, out float confDmg)) config.confidentialDamageMultiplier = confDmg;
+                                        break;
+                                    case "ConfidentialSpeedMultiplier":
+                                        if (float.TryParse(value, out float confSpd)) config.confidentialSpeedMultiplier = confSpd;
+                                        break;
+                                    case "TopSecretHealthMultiplier":
+                                        if (float.TryParse(value, out float topHp)) config.topSecretHealthMultiplier = topHp;
+                                        break;
+                                    case "TopSecretDamageMultiplier":
+                                        if (float.TryParse(value, out float topDmg)) config.topSecretDamageMultiplier = topDmg;
+                                        break;
+                                    case "TopSecretSpeedMultiplier":
+                                        if (float.TryParse(value, out float topSpd)) config.topSecretSpeedMultiplier = topSpd;
+                                        break;
+                                }
+                            }
+                            else if (inNightModeSection)
+                            {
+                                switch (key)
+                                {
+                                    case "Enabled":
+                                        if (bool.TryParse(value, out bool enabled)) modConfig.enableNightMode = enabled;
+                                        break;
+                                }
+                            }
+                            else if (inExtractionSection)
+                            {
+                                switch (key)
+                                {
+                                    case "Enabled":
+                                        if (bool.TryParse(value, out bool enabled)) modConfig.enableExtractionLimit = enabled;
                                         break;
                                 }
                             }
@@ -1391,7 +3265,7 @@ namespace MapLevel
                 configLines.Add($"CombatRange={aiConfig.combatRange:F1}");
                 configLines.Add("");
 
-                // 隐藏分配置 - 新增隐藏分范围设置
+                // 隐藏分配置 - 新增隐藏分范围设置和敌人属性调整
                 configLines.Add("[HiddenScoreConfig]");
                 configLines.Add("# 隐藏分作用配置");
                 var hsc = modConfig.hiddenScoreConfig;
@@ -1407,23 +3281,26 @@ namespace MapLevel
                 configLines.Add($"MinVisionMultiplier={hsc.minVisionMultiplier:F2}");
                 configLines.Add($"MaxVisionMultiplier={hsc.maxVisionMultiplier:F2}");
 
+                // 新增：敌人属性调整配置
+                configLines.Add($"EnemyStatAdjustStrength={hsc.enemyStatAdjustStrength:F2}");
+                configLines.Add($"MinEnemyStatMultiplier={hsc.minEnemyStatMultiplier:F2}");
+                configLines.Add($"MaxEnemyStatMultiplier={hsc.maxEnemyStatMultiplier:F2}");
+
                 // 新增：隐藏分范围设置
                 configLines.Add($"HiddenScoreMin={hiddenScore.minScore:F0}");
                 configLines.Add($"HiddenScoreMax={hiddenScore.maxScore:F0}");
                 configLines.Add("");
 
-                // 防弹衣限制配置
+                // 战备限制配置 - 更新为战备配置
                 configLines.Add("[ArmorConfig]");
-                configLines.Add("# 防弹衣限制配置");
+                configLines.Add("# 战备限制配置 - 战备系统");
                 var arc = modConfig.armorConfig;
                 configLines.Add($"EnableArmorRestrictions={arc.enableArmorRestrictions}");
                 configLines.Add($"ShowRestrictionNotifications={arc.showRestrictionNotifications}");
-                configLines.Add($"NormalMinArmor={arc.normalMinArmor}");
-                configLines.Add($"NormalMaxArmor={arc.normalMaxArmor}");
-                configLines.Add($"ConfidentialMinArmor={arc.confidentialMinArmor}");
-                configLines.Add($"ConfidentialMaxArmor={arc.confidentialMaxArmor}");
-                configLines.Add($"TopSecretMinArmor={arc.topSecretMinArmor}");
-                configLines.Add($"TopSecretMaxArmor={arc.topSecretMaxArmor}");
+                configLines.Add($"NormalMaxTotalArmor={arc.normalMaxTotalArmor}");
+                configLines.Add($"ConfidentialMinTotalArmor={arc.confidentialMinTotalArmor}");
+                configLines.Add($"TopSecretMinTotalArmor={arc.topSecretMinTotalArmor}");
+                configLines.Add($"GlassCannonMaxTotalArmor={arc.glassCannonMaxTotalArmor}");
                 configLines.Add("");
 
                 // 玻璃大炮配置
@@ -1437,6 +3314,34 @@ namespace MapLevel
                 configLines.Add("# 顶级子弹配置 - 绝密难度下所有敌人使用顶级子弹");
                 var tbc = modConfig.topBulletConfig;
                 configLines.Add($"Enabled={tbc.enabled}");
+
+                // 新增：敌人属性配置
+                configLines.Add("[EnemyStatConfig]");
+                configLines.Add("# 敌人属性配置");
+                var esc = modConfig.enemyStatConfig;
+                configLines.Add($"EnableEnemyStatModification={esc.enableEnemyStatModification}");
+                configLines.Add($"ApplyToExistingEnemies={esc.applyToExistingEnemies}");
+                configLines.Add($"EnableHiddenScoreEffect={esc.enableHiddenScoreEffect}");
+                configLines.Add($"NormalHealthMultiplier={esc.normalHealthMultiplier:F2}");
+                configLines.Add($"NormalDamageMultiplier={esc.normalDamageMultiplier:F2}");
+                configLines.Add($"NormalSpeedMultiplier={esc.normalSpeedMultiplier:F2}");
+                configLines.Add($"ConfidentialHealthMultiplier={esc.confidentialHealthMultiplier:F2}");
+                configLines.Add($"ConfidentialDamageMultiplier={esc.confidentialDamageMultiplier:F2}");
+                configLines.Add($"ConfidentialSpeedMultiplier={esc.confidentialSpeedMultiplier:F2}");
+                configLines.Add($"TopSecretHealthMultiplier={esc.topSecretHealthMultiplier:F2}");
+                configLines.Add($"TopSecretDamageMultiplier={esc.topSecretDamageMultiplier:F2}");
+                configLines.Add($"TopSecretSpeedMultiplier={esc.topSecretSpeedMultiplier:F2}");
+                configLines.Add("");
+
+                // 新增：永夜模式配置
+                configLines.Add("[NightMode]");
+                configLines.Add("# 永夜模式配置");
+                configLines.Add($"Enabled={modConfig.enableNightMode}");
+
+                // 新增：撤离点限制配置
+                configLines.Add("[ExtractionLimit]");
+                configLines.Add("# 撤离点限制配置");
+                configLines.Add($"Enabled={modConfig.enableExtractionLimit}");
 
                 // 自定义预设配置
                 for (int i = 0; i < modConfig.customPresets.Count; i++)
@@ -1546,10 +3451,19 @@ namespace MapLevel
                 isTeleportUIOpen = true;
                 lastTeleportUI = teleportUI;
 
-                // 新增：检查是否禁用难度选择
+                // 新增：检查是否禁用难度选择，并检查触发间隔
                 if (!modConfig.disableDifficultySelection && !showSimpleMenu)
                 {
-                    showSimpleMenu = true;
+                    // 检查是否在冷却时间内
+                    if (Time.time - lastSimpleMenuCloseTime >= SIMPLE_MENU_COOLDOWN)
+                    {
+                        showSimpleMenu = true;
+                    }
+                    else
+                    {
+                        float remainingTime = SIMPLE_MENU_COOLDOWN - (Time.time - lastSimpleMenuCloseTime);
+                        Debug.Log($"[MapLevel] 简单菜单触发冷却中，剩余时间: {remainingTime:F1}秒");
+                    }
                 }
                 else if (modConfig.disableDifficultySelection)
                 {
@@ -1580,278 +3494,24 @@ namespace MapLevel
         }
         #endregion
 
-        #region 简化的防弹衣检测系统
         /// <summary>
-        /// 获取玩家当前防弹衣等级
+        /// 获取玩家当前战备等级（使用修复的检测系统）
         /// </summary>
         private ArmorLevel GetPlayerArmorLevel()
         {
             try
             {
-                var player = GetPlayerCharacter();
-                if (player == null)
+                if (fixedArmorDetectionSystem != null)
                 {
-                    return ArmorLevel.None;
+                    return fixedArmorDetectionSystem.GetPlayerTotalArmorLevel();
                 }
-
-                // 通过玩家组件检测
-                return CheckPlayerComponents(player);
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[MapLevel] 检测防弹衣等级失败: {e.Message}");
                 return ArmorLevel.None;
             }
-        }
-
-        /// <summary>
-        /// 检查玩家组件中的防弹衣信息
-        /// </summary>
-        private ArmorLevel CheckPlayerComponents(CharacterMainControl player)
-        {
-            try
-            {
-                // 检查玩家身上的所有组件
-                var components = player.GetComponents<Component>();
-                foreach (var component in components)
-                {
-                    if (component == null) continue;
-
-                    var componentType = component.GetType();
-                    string typeName = componentType.Name.ToLower();
-
-                    // 检查是否是与装备相关的组件
-                    if (typeName.Contains("equipment") || typeName.Contains("inventory") ||
-                        typeName.Contains("armor") || typeName.Contains("gear"))
-                    {
-                        // 检查组件字段
-                        var fields = componentType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                        foreach (var field in fields)
-                        {
-                            try
-                            {
-                                var value = field.GetValue(component);
-                                if (value != null)
-                                {
-                                    // 检查字段值是否为防弹衣
-                                    var armorLevel = CheckValueForArmor(value, $"{componentType.Name}.{field.Name}");
-                                    if (armorLevel != ArmorLevel.None)
-                                    {
-                                        return armorLevel;
-                                    }
-                                }
-                            }
-                            catch { }
-                        }
-
-                        // 检查组件属性
-                        var properties = componentType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                        foreach (var property in properties)
-                        {
-                            try
-                            {
-                                var value = property.GetValue(component);
-                                if (value != null)
-                                {
-                                    // 检查属性值是否为防弹衣
-                                    var armorLevel = CheckValueForArmor(value, $"{componentType.Name}.{property.Name}");
-                                    if (armorLevel != ArmorLevel.None)
-                                    {
-                                        return armorLevel;
-                                    }
-                                }
-                            }
-                            catch { }
-                        }
-                    }
-                }
-            }
             catch (Exception e)
             {
-                Debug.LogWarning($"[MapLevel] 检查玩家组件失败: {e.Message}");
+                Debug.LogWarning($"[MapLevel] 获取战备失败: {e.Message}");
+                return ArmorLevel.None;
             }
-
-            return ArmorLevel.None;
-        }
-
-        /// <summary>
-        /// 检查值是否为防弹衣
-        /// </summary>
-        private ArmorLevel CheckValueForArmor(object value, string context)
-        {
-            try
-            {
-                // 如果值本身就是防弹衣物品
-                var armorLevel = IdentifyArmorLevel(value);
-                if (armorLevel != ArmorLevel.None)
-                {
-                    return armorLevel;
-                }
-
-                // 如果值是列表或数组，检查每个元素
-                if (value is IEnumerable enumerable && !(value is string))
-                {
-                    foreach (var item in enumerable)
-                    {
-                        if (item != null)
-                        {
-                            armorLevel = IdentifyArmorLevel(item);
-                            if (armorLevel != ArmorLevel.None)
-                            {
-                                return armorLevel;
-                            }
-                        }
-                    }
-                }
-
-                // 检查值的字段
-                var valueType = value.GetType();
-                var fields = valueType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                foreach (var field in fields)
-                {
-                    try
-                    {
-                        var fieldValue = field.GetValue(value);
-                        if (fieldValue != null)
-                        {
-                            armorLevel = IdentifyArmorLevel(fieldValue);
-                            if (armorLevel != ArmorLevel.None)
-                            {
-                                return armorLevel;
-                            }
-                        }
-                    }
-                    catch { }
-                }
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[MapLevel] 检查值失败 {context}: {e.Message}");
-            }
-
-            return ArmorLevel.None;
-        }
-
-        /// <summary>
-        /// 识别防弹衣等级
-        /// </summary>
-        private ArmorLevel IdentifyArmorLevel(object item)
-        {
-            if (item == null) return ArmorLevel.None;
-
-            try
-            {
-                // 通过名称识别
-                string itemName = GetItemName(item);
-                if (!string.IsNullOrEmpty(itemName))
-                {
-                    var levelFromName = ParseArmorLevelFromName(itemName);
-                    if (levelFromName != ArmorLevel.None)
-                    {
-                        return levelFromName;
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[MapLevel] 识别防弹衣等级失败: {e.Message}");
-            }
-
-            return ArmorLevel.None;
-        }
-
-        /// <summary>
-        /// 获取物品名称
-        /// </summary>
-        private string GetItemName(object item)
-        {
-            string[] possibleNameFields = {
-                "itemName", "ItemName", "name", "Name", "displayName", "DisplayName",
-                "itemNameStr", "ItemNameStr", "nameStr", "NameStr"
-            };
-
-            foreach (string fieldName in possibleNameFields)
-            {
-                try
-                {
-                    var field = item.GetType().GetField(fieldName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    if (field != null)
-                    {
-                        var value = field.GetValue(item);
-                        if (value is string name && !string.IsNullOrEmpty(name))
-                        {
-                            return name;
-                        }
-                    }
-
-                    var property = item.GetType().GetProperty(fieldName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    if (property != null)
-                    {
-                        var value = property.GetValue(item);
-                        if (value is string name && !string.IsNullOrEmpty(name))
-                        {
-                            return name;
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// 从名称解析防弹衣等级
-        /// </summary>
-        private ArmorLevel ParseArmorLevelFromName(string name)
-        {
-            if (string.IsNullOrEmpty(name)) return ArmorLevel.None;
-
-            string lowerName = name.ToLower();
-
-            // 六级甲检测
-            if (lowerName.Contains("armorlv6") || lowerName.Contains("lv6") || lowerName.Contains("6级") ||
-                lowerName.Contains("armor6") || lowerName.Contains("level6") || lowerName.Contains("class6") ||
-                lowerName.Contains("tier6") || lowerName.Contains("六级") || lowerName.Contains("lv.6") ||
-                lowerName.Contains("body armor lv.6") || lowerName.Contains("lv.6 body armor"))
-                return ArmorLevel.Level6;
-
-            // 五级甲检测
-            if (lowerName.Contains("armorlv5") || lowerName.Contains("lv5") || lowerName.Contains("5级") ||
-                lowerName.Contains("armor5") || lowerName.Contains("level5") || lowerName.Contains("class5") ||
-                lowerName.Contains("tier5") || lowerName.Contains("五级") || lowerName.Contains("lv.5") ||
-                lowerName.Contains("body armor lv.5") || lowerName.Contains("lv.5 body armor"))
-                return ArmorLevel.Level5;
-
-            // 四级甲检测
-            if (lowerName.Contains("armorlv4") || lowerName.Contains("lv4") || lowerName.Contains("4级") ||
-                lowerName.Contains("armor4") || lowerName.Contains("level4") || lowerName.Contains("class4") ||
-                lowerName.Contains("tier4") || lowerName.Contains("四级") || lowerName.Contains("lv.4") ||
-                lowerName.Contains("body armor lv.4") || lowerName.Contains("lv.4 body armor"))
-                return ArmorLevel.Level4;
-
-            // 三级甲检测
-            if (lowerName.Contains("armorlv3") || lowerName.Contains("lv3") || lowerName.Contains("3级") ||
-                lowerName.Contains("armor3") || lowerName.Contains("level3") || lowerName.Contains("class3") ||
-                lowerName.Contains("tier3") || lowerName.Contains("三级") || lowerName.Contains("lv.3") ||
-                lowerName.Contains("body armor lv.3") || lowerName.Contains("lv.3 body armor"))
-                return ArmorLevel.Level3;
-
-            // 二级甲检测
-            if (lowerName.Contains("armorlv2") || lowerName.Contains("lv2") || lowerName.Contains("2级") ||
-                lowerName.Contains("armor2") || lowerName.Contains("level2") || lowerName.Contains("class2") ||
-                lowerName.Contains("tier2") || lowerName.Contains("二级") || lowerName.Contains("lv.2") ||
-                lowerName.Contains("body armor lv.2") || lowerName.Contains("lv.2 body armor"))
-                return ArmorLevel.Level2;
-
-            // 一级甲检测
-            if (lowerName.Contains("armorlv1") || lowerName.Contains("lv1") || lowerName.Contains("1级") ||
-                lowerName.Contains("armor1") || lowerName.Contains("level1") || lowerName.Contains("class1") ||
-                lowerName.Contains("tier1") || lowerName.Contains("一级") || lowerName.Contains("lv.1") ||
-                lowerName.Contains("body armor lv.1") || lowerName.Contains("lv.1 body armor"))
-                return ArmorLevel.Level1;
-
-            return ArmorLevel.None;
         }
 
         /// <summary>
@@ -1862,100 +3522,73 @@ namespace MapLevel
             if (!modConfig.armorConfig.enableArmorRestrictions)
                 return true;
 
-            int armorLevelInt = (int)armorLevel;
+            int totalArmor = (int)armorLevel;
 
-            // 玻璃大炮模式：绝密难度只允许0-3级甲
             if (difficulty == MapDifficulty.TopSecret && modConfig.glassCannonConfig.enabled)
             {
-                return armorLevelInt >= 0 && armorLevelInt <= 3;
+                return totalArmor >= 0 && totalArmor <= modConfig.armorConfig.glassCannonMaxTotalArmor;
             }
 
             switch (difficulty)
             {
                 case MapDifficulty.Normal:
-                    return armorLevelInt >= modConfig.armorConfig.normalMinArmor &&
-                           armorLevelInt <= modConfig.armorConfig.normalMaxArmor;
-
+                    return totalArmor <= modConfig.armorConfig.normalMaxTotalArmor;
                 case MapDifficulty.Confidential:
-                    return armorLevelInt >= modConfig.armorConfig.confidentialMinArmor &&
-                           armorLevelInt <= modConfig.armorConfig.confidentialMaxArmor;
-
+                    return totalArmor >= modConfig.armorConfig.confidentialMinTotalArmor;
                 case MapDifficulty.TopSecret:
-                    return armorLevelInt >= modConfig.armorConfig.topSecretMinArmor &&
-                           armorLevelInt <= modConfig.armorConfig.topSecretMaxArmor;
-
+                    return totalArmor >= modConfig.armorConfig.topSecretMinTotalArmor;
                 default:
                     return true;
             }
         }
 
         /// <summary>
-        /// 获取难度对应的最低防弹衣要求
-        /// </summary>
-        private int GetMinimumArmorRequirement(MapDifficulty difficulty)
-        {
-            // 玻璃大炮模式：绝密难度最低0级甲
-            if (difficulty == MapDifficulty.TopSecret && modConfig.glassCannonConfig.enabled)
-            {
-                return 0;
-            }
-
-            switch (difficulty)
-            {
-                case MapDifficulty.Normal: return modConfig.armorConfig.normalMinArmor;
-                case MapDifficulty.Confidential: return modConfig.armorConfig.confidentialMinArmor;
-                case MapDifficulty.TopSecret: return modConfig.armorConfig.topSecretMinArmor;
-                default: return 0;
-            }
-        }
-
-        /// <summary>
-        /// 获取难度对应的最高防弹衣限制
-        /// </summary>
-        private int GetMaximumArmorRequirement(MapDifficulty difficulty)
-        {
-            // 玻璃大炮模式：绝密难度最高3级甲
-            if (difficulty == MapDifficulty.TopSecret && modConfig.glassCannonConfig.enabled)
-            {
-                return 3;
-            }
-
-            switch (difficulty)
-            {
-                case MapDifficulty.Normal: return modConfig.armorConfig.normalMaxArmor;
-                case MapDifficulty.Confidential: return modConfig.armorConfig.confidentialMaxArmor;
-                case MapDifficulty.TopSecret: return modConfig.armorConfig.topSecretMaxArmor;
-                default: return 6;
-            }
-        }
-
-        /// <summary>
-        /// 获取防弹衣限制提示信息 - 修复英文版本
+        /// 获取战备限制提示信息
         /// </summary>
         private string GetArmorRestrictionMessage(MapDifficulty difficulty, ArmorLevel currentArmor)
         {
-            int minArmor = GetMinimumArmorRequirement(difficulty);
-            int maxArmor = GetMaximumArmorRequirement(difficulty);
-            int currentArmorInt = (int)currentArmor;
+            int totalArmor = (int)currentArmor;
 
-            if (currentArmorInt < minArmor)
+            if (difficulty == MapDifficulty.TopSecret && modConfig.glassCannonConfig.enabled)
             {
                 return useEnglish ?
-                    $"Requires at least Level {minArmor} armor for {difficulty} difficulty (Current: Level {currentArmorInt})" :
-                    $"需要至少{minArmor}级防弹衣才能选择{GetChineseDifficultyName(difficulty)}难度 (当前:{currentArmorInt}级)";
+                    $"Glass Cannon: Allows 0-{modConfig.armorConfig.glassCannonMaxTotalArmor} total armor levels (Current: {totalArmor})" :
+                    $"玻璃大炮模式：允许0-{modConfig.armorConfig.glassCannonMaxTotalArmor}级战备 (当前: {totalArmor})";
             }
-            else if (currentArmorInt > maxArmor)
+
+            switch (difficulty)
             {
-                return useEnglish ?
-                    $"{difficulty} difficulty allows up to Level {maxArmor} armor (Current: Level {currentArmorInt})" :
-                    $"{GetChineseDifficultyName(difficulty)}难度最高允许{maxArmor}级防弹衣 (当前:{currentArmorInt}级)";
+                case MapDifficulty.Normal:
+                    if (totalArmor > modConfig.armorConfig.normalMaxTotalArmor)
+                    {
+                        return useEnglish ?
+                            $"Normal difficulty allows up to Level {modConfig.armorConfig.normalMaxTotalArmor} total armor (Current: {totalArmor})" :
+                            $"普通难度最多允许{modConfig.armorConfig.normalMaxTotalArmor}级战备 (当前: {totalArmor})";
+                    }
+                    break;
+                case MapDifficulty.Confidential:
+                    if (totalArmor < modConfig.armorConfig.confidentialMinTotalArmor)
+                    {
+                        return useEnglish ?
+                            $"Requires at least Level {modConfig.armorConfig.confidentialMinTotalArmor} total armor for Confidential difficulty (Current: {totalArmor})" :
+                            $"需要至少{modConfig.armorConfig.confidentialMinTotalArmor}级战备才能选择机密难度 (当前: {totalArmor})";
+                    }
+                    break;
+                case MapDifficulty.TopSecret:
+                    if (totalArmor < modConfig.armorConfig.topSecretMinTotalArmor)
+                    {
+                        return useEnglish ?
+                            $"Requires at least Level {modConfig.armorConfig.topSecretMinTotalArmor} total armor for Top Secret difficulty (Current: {totalArmor})" :
+                            $"需要至少{modConfig.armorConfig.topSecretMinTotalArmor}级战备才能选择绝密难度 (当前: {totalArmor})";
+                    }
+                    break;
             }
 
             return string.Empty;
         }
 
         /// <summary>
-        /// 显示防弹衣限制通知
+        /// 显示战备限制通知
         /// </summary>
         private void ShowArmorRestrictionNotification(MapDifficulty attemptedDifficulty)
         {
@@ -1971,7 +3604,7 @@ namespace MapLevel
         }
 
         /// <summary>
-        /// 设置难度（带防弹衣检查和自动保存）- 修复通知消息
+        /// 设置难度（带战备检查和自动保存）
         /// </summary>
         private bool SetDifficultyWithArmorCheck(MapDifficulty newDifficulty)
         {
@@ -1985,14 +3618,52 @@ namespace MapLevel
 
             currentDifficulty = newDifficulty;
             ApplyDifficultySettings();
-            SaveAllConfigs(); // 添加自动保存
+            SaveAllConfigs();
 
             string message = useEnglish ?
-                $"Difficulty set to: {newDifficulty} (Armor: Level {(int)currentArmor})" :
-                $"难度已设置为: {GetChineseDifficultyName(newDifficulty)} (防弹衣:{(int)currentArmor}级)";
+                $"Difficulty set to: {newDifficulty} (Total Armor: {(int)currentArmor})" :
+                $"难度已设置为: {GetChineseDifficultyName(newDifficulty)} (战备:{(int)currentArmor}级)";
 
             ShowNotification(message);
             return true;
+        }
+
+        /// <summary>
+        /// 获取难度对应的最低战备要求
+        /// </summary>
+        private int GetMinimumArmorRequirement(MapDifficulty difficulty)
+        {
+            if (difficulty == MapDifficulty.TopSecret && modConfig.glassCannonConfig.enabled)
+            {
+                return 0;
+            }
+
+            switch (difficulty)
+            {
+                case MapDifficulty.Normal: return 0;
+                case MapDifficulty.Confidential: return modConfig.armorConfig.confidentialMinTotalArmor;
+                case MapDifficulty.TopSecret: return modConfig.armorConfig.topSecretMinTotalArmor;
+                default: return 0;
+            }
+        }
+
+        /// <summary>
+        /// 获取难度对应的最高战备限制
+        /// </summary>
+        private int GetMaximumArmorRequirement(MapDifficulty difficulty)
+        {
+            if (difficulty == MapDifficulty.TopSecret && modConfig.glassCannonConfig.enabled)
+            {
+                return modConfig.armorConfig.glassCannonMaxTotalArmor;
+            }
+
+            switch (difficulty)
+            {
+                case MapDifficulty.Normal: return modConfig.armorConfig.normalMaxTotalArmor;
+                case MapDifficulty.Confidential: return 16;
+                case MapDifficulty.TopSecret: return 16;
+                default: return 16;
+            }
         }
 
         /// <summary>
@@ -2018,7 +3689,7 @@ namespace MapLevel
                 return sceneNameMap[sceneName];
             return sceneName;
         }
-        #endregion
+
 
         #region 难度系统实现
         private void InitializeDifficultyPresets()
@@ -2104,6 +3775,12 @@ namespace MapLevel
 
                 ApplyLootSettings();
                 ApplyAISettings();
+
+                // 新增：应用敌人属性修改
+                if (modConfig.enemyStatConfig.enableEnemyStatModification && !isInBaseScene)
+                {
+                    ApplyEnemyStatModification();
+                }
             }
         }
 
@@ -2164,6 +3841,13 @@ namespace MapLevel
                     {
                         float baseLootRate = lootConfig.dropRate;
                         float baseQualityRate = lootConfig.qualityRate;
+
+                        // 新增：永夜模式奖励 - 额外获得0.3的物质爆率和质量
+                        if (modConfig.enableNightMode)
+                        {
+                            baseLootRate += 0.3f;
+                            baseQualityRate += 0.3f;
+                        }
 
                         if (enableHiddenScore)
                         {
@@ -2283,6 +3967,101 @@ namespace MapLevel
             {
                 Debug.LogWarning($"[MapLevel] 更新敌人AI参数失败: {e.Message}");
             }
+        }
+        #endregion
+
+        #region 敌人属性修改系统实现
+        /// <summary>
+        /// 应用敌人属性修改 - 修复版本
+        /// </summary>
+        private void ApplyEnemyStatModification()
+        {
+            if (!modConfig.enemyStatConfig.enableEnemyStatModification) return;
+
+            try
+            {
+                // 清理已销毁的敌人记录
+                EnemyStatModifier.CleanupDestroyedEnemies();
+
+                var enemies = GetCachedEnemies();
+                int modifiedCount = 0;
+
+                foreach (var enemy in enemies)
+                {
+                    if (enemy == null) continue;
+
+                    // 获取当前难度的倍率
+                    var multipliers = GetCurrentDifficultyMultipliers();
+
+                    // 应用属性修改
+                    EnemyStatModifier.ApplyEnemyMultipliers(enemy, multipliers.health, multipliers.damage, multipliers.speed);
+                    modifiedCount++;
+                }
+
+
+                if (modifiedCount > 0)
+                {
+                    Debug.Log($"[MapLevel] 已修改 {modifiedCount} 个敌人的属性");
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[MapLevel] 应用敌人属性修改失败: {e.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 敌人属性修改监控协程 - 修复版本
+        /// </summary>
+        private IEnumerator EnemyStatMonitorRoutine()
+        {
+            while (true)
+            {
+                yield return new WaitForSeconds(10f);
+
+                if (modConfig.enemyStatConfig.enableEnemyStatModification &&
+                    modConfig.enemyStatConfig.applyToExistingEnemies &&
+                    !isInBaseScene)
+                {
+                    ApplyEnemyStatModification();
+                }
+            }
+        }
+
+        /// <summary>
+        /// 获取指定难度的敌人属性倍率
+        /// </summary>
+        private (float health, float damage, float speed) GetDifficultyMultipliers(MapDifficulty difficulty)
+        {
+            var config = modConfig.enemyStatConfig;
+
+            switch (difficulty)
+            {
+                case MapDifficulty.Confidential:
+                    return (config.confidentialHealthMultiplier, config.confidentialDamageMultiplier, config.confidentialSpeedMultiplier);
+                case MapDifficulty.TopSecret:
+                    return (config.topSecretHealthMultiplier, config.topSecretDamageMultiplier, config.topSecretSpeedMultiplier);
+                case MapDifficulty.Normal:
+                default:
+                    return (config.normalHealthMultiplier, config.normalDamageMultiplier, config.normalSpeedMultiplier);
+            }
+        }
+
+        /// <summary>
+        /// 获取当前难度的敌人属性倍率
+        /// </summary>
+        private (float health, float damage, float speed) GetCurrentDifficultyMultipliers()
+        {
+            return GetDifficultyMultipliers(currentDifficulty);
+        }
+
+        /// <summary>
+        /// 延迟应用敌人属性
+        /// </summary>
+        private IEnumerator DelayedEnemyStatApplication()
+        {
+            yield return new WaitForSeconds(2f); // 等待2秒让敌人生成
+            ApplyEnemyStatModification();
         }
         #endregion
 
@@ -2586,6 +4365,21 @@ namespace MapLevel
                 CheckExtractSuccessWithDelay(); // 使用延迟检查
             }
 
+            // 新增：调用新系统的场景加载处理
+            nightModeSystem.OnSceneLoaded(scene, mode);
+            extractionSystem.OnSceneLoaded(scene, mode);
+
+            // 新增：实验室地图特殊处理
+            if (IsLabScene(currentSceneName))
+            {
+                Debug.Log($"[MapLevel] 进入实验室地图: {currentSceneName}");
+                // 确保永夜模式在实验室地图中正确应用
+                if (modConfig.enableNightMode)
+                {
+                    StartCoroutine(DelayedLabSceneCheck());
+                }
+            }
+
             if (isInBaseScene)
             {
                 UnlockAllSettings();
@@ -2594,7 +4388,7 @@ namespace MapLevel
                 // 注意：这里不再立即调用 hiddenScore.StartNewRound()
                 // 我们会在延迟检查撤离成功后自动开始新回合
 
-                // 在基地中检查当前难度是否与防弹衣匹配
+                // 在基地中检查当前难度是否与战备匹配
                 var currentArmor = GetPlayerArmorLevel();
                 if (!IsDifficultyAllowed(currentDifficulty, currentArmor) && modConfig.armorConfig.enableArmorRestrictions)
                 {
@@ -2610,11 +4404,11 @@ namespace MapLevel
                         currentDifficulty = suitableDifficulty;
                         ApplyDifficultySettings();
                         SaveAllConfigs(); // 保存难度变更
-                        ShowNotification($"防弹衣等级不符合要求，难度已自动调整为: {GetChineseDifficultyName(suitableDifficulty)}");
+                        ShowNotification($"战备等级不符合要求，难度已自动调整为: {GetChineseDifficultyName(suitableDifficulty)}");
                     }
                 }
 
-                ShowNotification("鸭角洲行动: 在基地中，可以调节所有设置");
+                ShowNotification("鸭角洲行动: 在基地中，按F2打开设置菜单！");
             }
             else
             {
@@ -2632,12 +4426,39 @@ namespace MapLevel
                 // 清空敌人缓存
                 cachedEnemies.Clear();
                 lastEnemyCacheTime = 0f;
+
+                // 新增：在新场景加载时应用敌人属性修改
+                if (modConfig.enemyStatConfig.enableEnemyStatModification)
+                {
+                    // 延迟应用，确保敌人已经生成
+                    StartCoroutine(DelayedEnemyStatApplication());
+                }
+            }
+        }
+
+        // 新增：检测是否为实验室地图
+        private bool IsLabScene(string sceneName)
+        {
+            return sceneName == "Level_JLab_1" || sceneName == "Level_JLab_2";
+        }
+
+        // 新增：延迟检查实验室场景
+        private IEnumerator DelayedLabSceneCheck()
+        {
+            yield return new WaitForSeconds(2f);
+
+            // 强制重新应用永夜效果
+            if (modConfig.enableNightMode)
+            {
+                nightModeSystem.SetNightModeEnabled(true);
+                Debug.Log($"[MapLevel] 实验室地图永夜效果重新应用: {currentSceneName}");
             }
         }
 
         private bool IsBaseScene(string sceneName)
         {
             return sceneName == "Base_SceneV2" ||
+                 sceneName == "Level_HiddenWarehouse_CellarUnderGround" ||
                    sceneName.Contains("Base") ||
                    sceneName.Contains("base") ||
                    sceneName.Contains("Home") ||
@@ -2653,16 +4474,6 @@ namespace MapLevel
         private CharacterMainControl GetPlayerCharacter()
         {
             return LevelManager.Instance?.MainCharacter;
-        }
-
-        private bool IsHostileEnemy(CharacterMainControl character)
-        {
-            if (character == null) return false;
-            if (character.Team == Teams.player) return false;
-
-            string charName = character.name.ToLower();
-            string[] friendlyKeywords = { "merchant", "trader", "shop", "friendly", "civilian", "npc", "vendor" };
-            return !friendlyKeywords.Any(keyword => charName.Contains(keyword));
         }
 
         private void ShowNotification(string message)
@@ -2689,7 +4500,7 @@ namespace MapLevel
             try
             {
                 greenWindowStyle = new GUIStyle(GUI.skin.box);
-                greenWindowStyle.normal.background = CreateTexture(2, 2, new Color(0.1f, 0.4f, 0.1f, 0.95f));
+                greenWindowStyle.normal.background = CreateTexture(2, 2, new Color(0.1f, 0.4f, 0.1f, 1f));
                 greenWindowStyle.border = new RectOffset(12, 12, 12, 12);
                 greenWindowStyle.padding = new RectOffset(20, 20, 20, 20);
 
@@ -2724,33 +4535,33 @@ namespace MapLevel
         }
 
         /// <summary>
-        /// 初始化现代化UI样式
+        /// 初始化现代化UI样式 - 修改版本：放大字体，使用淡黑色背景
         /// </summary>
         private void InitializeModernGUIStyles()
         {
             try
             {
-                // 主窗口样式 - 深色半透明主题
+                // 主窗口样式 - 淡黑色（灰色）不透明背景
                 modernWindowStyle = new GUIStyle(GUI.skin.window);
-                modernWindowStyle.normal.background = CreateTexture(2, 2, new Color(0.1f, 0.1f, 0.15f, 0.95f));
+                modernWindowStyle.normal.background = CreateTexture(2, 2, new Color(0.3f, 0.3f, 0.3f, 1f)); // 淡黑色不透明
                 modernWindowStyle.border = new RectOffset(12, 12, 12, 12);
-                modernWindowStyle.padding = new RectOffset(15, 15, 15, 15);
+                modernWindowStyle.padding = new RectOffset(20, 20, 20, 20); // 增大内边距
 
-                // 标题样式
+                // 标题样式 - 放大字体
                 titleStyle = new GUIStyle(GUI.skin.label);
                 titleStyle.normal.textColor = new Color(0.2f, 0.8f, 1f, 1f); // 科技蓝
-                titleStyle.fontSize = 20; // 增大字体
+                titleStyle.fontSize = 24; // 增大字体到24
                 titleStyle.fontStyle = FontStyle.Bold;
                 titleStyle.alignment = TextAnchor.MiddleCenter;
 
-                // 选项卡按钮样式
+                // 选项卡按钮样式 - 放大字体
                 tabButtonStyle = new GUIStyle(GUI.skin.button);
                 tabButtonStyle.normal.background = CreateTexture(2, 2, new Color(0.2f, 0.3f, 0.4f, 0.8f));
                 tabButtonStyle.hover.background = CreateTexture(2, 2, new Color(0.3f, 0.5f, 0.7f, 0.9f));
                 tabButtonStyle.active.background = CreateTexture(2, 2, new Color(0.1f, 0.4f, 0.6f, 1f));
                 tabButtonStyle.normal.textColor = Color.white;
-                tabButtonStyle.fontSize = 14; // 增大字体
-                tabButtonStyle.padding = new RectOffset(12, 12, 10, 10); // 增大内边距
+                tabButtonStyle.fontSize = 14; // 减小字体到14
+                tabButtonStyle.padding = new RectOffset(12, 12, 8, 8); // 调整内边距
 
                 // 选中的选项卡样式
                 tabButtonSelectedStyle = new GUIStyle(tabButtonStyle);
@@ -2758,57 +4569,60 @@ namespace MapLevel
 
                 // 内容区域样式
                 contentStyle = new GUIStyle(GUI.skin.box);
-                contentStyle.normal.background = CreateTexture(2, 2, new Color(0.15f, 0.15f, 0.2f, 0.8f));
+                contentStyle.normal.background = CreateTexture(2, 2, new Color(0.2f, 0.2f, 0.25f, 0.9f)); // 稍微深一点的灰色
                 contentStyle.border = new RectOffset(8, 8, 8, 8);
-                contentStyle.padding = new RectOffset(12, 12, 12, 12); // 增大内边距
+                contentStyle.padding = new RectOffset(15, 15, 15, 15); // 增大内边距
 
                 // 卡片样式
                 cardStyle = new GUIStyle(GUI.skin.box);
-                cardStyle.normal.background = CreateTexture(2, 2, new Color(0.2f, 0.25f, 0.3f, 0.9f));
+                cardStyle.normal.background = CreateTexture(2, 2, new Color(0.25f, 0.25f, 0.3f, 0.95f));
                 cardStyle.border = new RectOffset(6, 6, 6, 6);
-                cardStyle.padding = new RectOffset(10, 10, 10, 10); // 增大内边距
+                cardStyle.padding = new RectOffset(12, 12, 12, 12); // 增大内边距
                 cardStyle.margin = new RectOffset(5, 5, 5, 5);
 
                 // 滑块样式
                 sliderStyle = new GUIStyle(GUI.skin.horizontalSlider);
                 sliderStyle.normal.background = CreateTexture(2, 2, new Color(0.3f, 0.3f, 0.4f, 1f));
 
-                // 开关样式
+                // 开关样式 - 放大字体
                 toggleStyle = new GUIStyle(GUI.skin.toggle);
                 toggleStyle.normal.textColor = Color.white;
-                toggleStyle.fontSize = 14; // 增大字体
+                toggleStyle.fontSize = 16; // 增大字体到16
 
-                // 状态指示器样式
+                // 状态指示器样式 - 放大字体
                 statusEnabledStyle = new GUIStyle(GUI.skin.label);
                 statusEnabledStyle.normal.textColor = new Color(0.2f, 0.8f, 0.2f, 1f); // 绿色
                 statusEnabledStyle.fontStyle = FontStyle.Bold;
-                statusEnabledStyle.fontSize = 14; // 增大字体
+                statusEnabledStyle.fontSize = 16; // 增大字体到16
 
                 statusDisabledStyle = new GUIStyle(GUI.skin.label);
                 statusDisabledStyle.normal.textColor = new Color(0.8f, 0.2f, 0.2f, 1f); // 红色
                 statusDisabledStyle.fontStyle = FontStyle.Bold;
-                statusDisabledStyle.fontSize = 14; // 增大字体
+                statusDisabledStyle.fontSize = 16; // 增大字体到16
 
-                // 小按钮样式
+                // 小按钮样式 - 放大字体
                 smallButtonStyle = new GUIStyle(GUI.skin.button);
                 smallButtonStyle.normal.background = CreateTexture(2, 2, new Color(0.3f, 0.5f, 0.7f, 0.8f));
                 smallButtonStyle.hover.background = CreateTexture(2, 2, new Color(0.4f, 0.6f, 0.8f, 0.9f));
                 smallButtonStyle.active.background = CreateTexture(2, 2, new Color(0.2f, 0.4f, 0.6f, 1f));
                 smallButtonStyle.normal.textColor = Color.white;
-                smallButtonStyle.fontSize = 13; // 增大字体
-                smallButtonStyle.padding = new RectOffset(10, 10, 8, 8); // 增大内边距
+                smallButtonStyle.fontSize = 14; // 稍微减小字体到14，让文本更适应按钮
+                smallButtonStyle.padding = new RectOffset(10, 10, 8, 8); // 调整内边距
+                smallButtonStyle.margin = new RectOffset(2, 2, 2, 2); // 添加外边距避免按钮粘连
 
-                // 大状态文字样式
+                // 大状态文字样式 - 放大字体
                 largeStatusStyle = new GUIStyle(GUI.skin.label);
                 largeStatusStyle.normal.textColor = Color.white;
-                largeStatusStyle.fontSize = 16; // 增大字体
+                largeStatusStyle.fontSize = 18; // 增大字体到18
                 largeStatusStyle.fontStyle = FontStyle.Bold;
 
-                // 标题标签样式
+                // 标题标签样式 - 放大字体
                 headerLabelStyle = new GUIStyle(GUI.skin.label);
                 headerLabelStyle.normal.textColor = Color.white;
-                headerLabelStyle.fontSize = 18; // 增大字体
+                headerLabelStyle.fontSize = 20; // 增大字体到20
                 headerLabelStyle.fontStyle = FontStyle.Bold;
+
+                Debug.Log("[MapLevel] 现代化GUI样式已初始化（放大字体版本）");
             }
             catch (Exception e)
             {
@@ -2868,6 +4682,21 @@ namespace MapLevel
             {
                 CheckTeleportUI();
             }
+
+            // 新增：更新永夜系统（包含实验室地图切换检测）
+            nightModeSystem.Update();
+
+            // 更新撤离点系统
+            extractionSystem.Update();
+
+            if (modConfig.enemyStatConfig.enableEnemyStatModification &&
+                modConfig.enemyStatConfig.applyToExistingEnemies &&
+                !isInBaseScene &&
+                Time.time - lastEnemyStatApplyTime > 5f)
+            {
+                ApplyEnemyStatModification();
+                lastEnemyStatApplyTime = Time.time;
+            }
         }
 
         void OnGUI()
@@ -2893,9 +4722,9 @@ namespace MapLevel
         /// </summary>
         private void DrawFullMenu()
         {
-            // 增大窗口尺寸
-            float windowWidth = 1100f; // 增大宽度
-            float windowHeight = 780f; // 增大高度
+            // 增大窗口尺寸以适应更大的字体
+            float windowWidth = 1400f; // 增大宽度
+            float windowHeight = 900f; // 增大高度
             float xPos = (Screen.width - windowWidth) / 2;
             float yPos = (Screen.height - windowHeight) / 2;
 
@@ -2905,7 +4734,7 @@ namespace MapLevel
             // 标题栏
             DrawTitleBar();
 
-            // 选项卡导航 - 调整选项卡数量，添加自定义预设选项卡
+            // 选项卡导航 - 调整选项卡数量，添加敌人属性选项卡
             DrawTabNavigation();
 
             // 内容区域
@@ -2936,25 +4765,25 @@ namespace MapLevel
 
             GUILayout.FlexibleSpace();
 
-            // 语言切换按钮
-            if (GUILayout.Button(useEnglish ? "中/EN" : "EN/中", smallButtonStyle, GUILayout.Width(60), GUILayout.Height(30)))
+            // 语言切换按钮 - 增大宽度
+            if (GUILayout.Button(useEnglish ? "中/EN" : "EN/中", smallButtonStyle, GUILayout.Width(80), GUILayout.Height(30))) // 从60增加到80
             {
                 useEnglish = !useEnglish;
                 SaveAllConfigs();
                 ShowNotification(useEnglish ? "Interface switched to English" : "界面已切换为中文");
             }
 
-            // MOD开关按钮 - 使用T函数
+            // MOD开关按钮 - 增大宽度
             string modStatusText = isModEnabled ? T("禁用MOD", "Disable MOD") : T("启用MOD", "Enable MOD");
-            if (GUILayout.Button(modStatusText, smallButtonStyle, GUILayout.Width(90), GUILayout.Height(30)))
+            if (GUILayout.Button(modStatusText, smallButtonStyle, GUILayout.Width(100), GUILayout.Height(30))) // 从90增加到100
             {
                 isModEnabled = !isModEnabled;
                 SaveAllConfigs();
                 ShowNotification(isModEnabled ? T("Mod 已启用", "Mod Enabled") : T("Mod 已禁用", "Mod Disabled"));
             }
 
-            // 关闭按钮 - 使用T函数
-            if (GUILayout.Button(T("关闭", "Close"), smallButtonStyle, GUILayout.Width(60), GUILayout.Height(30)))
+            // 关闭按钮 - 增大宽度
+            if (GUILayout.Button(T("关闭", "Close"), smallButtonStyle, GUILayout.Width(80), GUILayout.Height(30))) // 从60增加到80
             {
                 showMenu = false;
             }
@@ -2964,13 +4793,13 @@ namespace MapLevel
         }
 
         /// <summary>
-        /// 绘制选项卡导航 - 修复版本（添加自定义预设选项卡）
+        /// 绘制选项卡导航 - 修复版本（添加敌人属性选项卡）
         /// </summary>
         private void DrawTabNavigation()
         {
             string[] tabs = useEnglish ?
-                new string[] { "🔧 Difficulty", "📦 Loot", "🤖 AI", "⭐ Score", "🎯 Config", "🛡️ Armor", "📊 Rules", "🎮 Custom" } : // 新增 Custom 选项卡
-                new string[] { "🔧 难度", "📦 物资", "🤖 AI", "⭐ 隐藏分", "🎯 配置", "🛡️ 防弹衣", "📊 规则", "🎮 自定义" }; // 新增 自定义 选项卡
+                new string[] { "🔧 Difficulty", "📦 Loot", "🤖 AI", "⭐ Score", "🎯 Config", "🛡️ Armor", "📊 Rules", "🎮 Custom", "💀 Enemy Stats" } :
+                new string[] { "🔧 难度", "📦 物资", "🤖 AI", "⭐ 隐藏分", "🎯 配置", "🛡️ 战备", "📊 规则", "🎮 自定义", "💀 敌人属性" };
 
             GUILayout.BeginHorizontal();
             for (int i = 0; i < tabs.Length; i++)
@@ -3004,7 +4833,8 @@ namespace MapLevel
                 case 4: DrawHiddenScoreConfigSettings(); break;
                 case 5: DrawArmorRestrictionSettings(); break;
                 case 6: DrawHiddenScoreRuleSettings(); break; // 规则设置选项卡
-                case 7: DrawCustomPresetSettings(); break; // 新增自定义预设选项卡
+                case 7: DrawCustomPresetSettings(); break; // 自定义预设选项卡
+                case 8: DrawEnemyStatSettings(); break; // 敌人属性设置选项卡
             }
 
             GUI.enabled = true;
@@ -3035,8 +4865,8 @@ namespace MapLevel
 
             GUILayout.FlexibleSpace();
 
-            // 只保留应用设置按钮，移除重置按钮
-            if (GUILayout.Button(T("应用设置", "Apply"), smallButtonStyle, GUILayout.Width(80), GUILayout.Height(30)))
+            // 只保留应用设置按钮，移除重置按钮 - 增大宽度
+            if (GUILayout.Button(T("应用设置", "Apply"), smallButtonStyle, GUILayout.Width(100), GUILayout.Height(30))) // 从80增加到100
             {
                 ApplyAllSettings();
                 SaveAllConfigs();
@@ -3044,14 +4874,13 @@ namespace MapLevel
             }
 
             GUILayout.EndHorizontal();
-
             // 额外状态信息 - 使用T函数
             GUILayout.Space(5);
             GUILayout.BeginHorizontal();
 
-            // 显示当前防弹衣信息 - 使用T函数
+            // 显示当前战备信息 - 使用T函数
             var currentArmor = GetPlayerArmorLevel();
-            GUILayout.Label(T($"🛡️ 防弹衣: {(int)currentArmor}级", $"🛡️ Armor: Level {(int)currentArmor}"), largeStatusStyle);
+            GUILayout.Label(T($"🛡️ 战备: {(int)currentArmor}级", $"🛡️ Total Armor: Level {(int)currentArmor}"), largeStatusStyle);
 
             GUILayout.FlexibleSpace();
 
@@ -3060,6 +4889,23 @@ namespace MapLevel
                 GUILayout.Label(T($"⭐ 隐藏分: {hiddenScore.playerScore:F0}", $"⭐ Score: {hiddenScore.playerScore:F0}"), largeStatusStyle);
                 GUILayout.FlexibleSpace();
             }
+
+            // 显示永夜模式和撤离点限制状态
+            GUILayout.Label(modConfig.enableNightMode ?
+                T("🌙 永夜: 开启", "🌙 Night: On") :
+                T("🌙 永夜: 关闭", "🌙 Night: Off"), largeStatusStyle);
+            GUILayout.FlexibleSpace();
+
+            GUILayout.Label(modConfig.enableExtractionLimit ?
+                T("🚪 撤离限制: 开启", "🚪 Extract Limit: On") :
+                T("🚪 撤离限制: 关闭", "🚪 Extract Limit: Off"), largeStatusStyle);
+            GUILayout.FlexibleSpace();
+
+            // 显示敌人属性修改状态
+            GUILayout.Label(modConfig.enemyStatConfig.enableEnemyStatModification ?
+                T("💀 敌人属性: 开启", "💀 Enemy Stats: On") :
+                T("💀 敌人属性: 关闭", "💀 Enemy Stats: Off"), largeStatusStyle);
+            GUILayout.FlexibleSpace();
 
             // 设置锁定状态 - 使用T函数
             if (isDifficultyLocked)
@@ -3073,10 +4919,6 @@ namespace MapLevel
 
             GUILayout.EndHorizontal();
         }
-
-        /// <summary>
-        /// 绘制难度卡片 - 修复版本，为绝密难度添加顶级子弹选项
-        /// </summary>
         private void DrawDifficultyCard(MapDifficulty difficulty, string icon, string chineseName, string englishName, Color titleColor, Color backgroundColor)
         {
             var currentArmor = GetPlayerArmorLevel();
@@ -3106,8 +4948,14 @@ namespace MapLevel
 
             GUILayout.EndHorizontal();
 
+
             // 难度描述 - 使用T函数
             var preset = difficultyPresets[difficulty];
+
+            // 修复：使用对应难度的敌人属性倍率，而不是当前难度
+            var multipliers = GetDifficultyMultipliers(difficulty); // 修改这里
+            string enemyStatInfo = T($" | 敌人: 血量{multipliers.health:F1}x 伤害{multipliers.damage:F1}x 速度{multipliers.speed:F1}x",
+                                   $" | Enemy: HP{multipliers.health:F1}x DMG{multipliers.damage:F1}x SPD{multipliers.speed:F1}x");
 
             // 添加子弹质量信息 - 使用T函数
             string bulletInfo = "";
@@ -3134,17 +4982,17 @@ namespace MapLevel
             GUILayout.Label(T($"📦 物资: {preset.lootMultiplier:F1}x | 质量: {preset.qualityMultiplier:F1}x",
                              $"📦 Loot: {preset.lootMultiplier:F1}x | Quality: {preset.qualityMultiplier:F1}x"));
 
-            GUILayout.Label(T($"🤖 AI: 实战{preset.detectionRange:F0}m | 索敌{preset.combatRange:F0}m | 视野{preset.detectionAngle:F0}°{bulletInfo}",
-                             $"🤖 AI: Combat{preset.detectionRange:F0}m | Search{preset.combatRange:F0}m | Vision{preset.detectionAngle:F0}°{bulletInfo}"));
+            GUILayout.Label(T($"🤖 AI: 实战{preset.detectionRange:F0}m | 索敌{preset.combatRange:F0}m | 视野{preset.detectionAngle:F0}°{bulletInfo}{enemyStatInfo}",
+                             $"🤖 AI: Combat{preset.detectionRange:F0}m | Search{preset.combatRange:F0}m | Vision{preset.detectionAngle:F0}°{bulletInfo}{enemyStatInfo}"));
 
-            // 防弹衣要求 - 使用T函数
+            // 战备要求 - 使用T函数
             if (modConfig.armorConfig.enableArmorRestrictions)
             {
                 int minArmor = GetMinimumArmorRequirement(difficulty);
                 int maxArmor = GetMaximumArmorRequirement(difficulty);
 
-                string armorText = T($"🛡️ 要求: {minArmor}-{maxArmor}级防弹衣",
-                                    $"🛡️ Requires: Level {minArmor}-{maxArmor} Armor");
+                string armorText = T($"🛡️ 要求: {minArmor}-{maxArmor}级战备",
+                                    $"🛡️ Requires: Level {minArmor}-{maxArmor} Total Armor");
 
                 if (!isAllowed)
                 {
@@ -3156,7 +5004,7 @@ namespace MapLevel
                 }
             }
 
-            // 对于绝密难度，添加玻璃大炮选项和顶级子弹选项
+            // 对于绝密难度，添加玻璃大炮选项、顶级子弹选项、撤离点限制和永夜模式选项
             if (difficulty == MapDifficulty.TopSecret)
             {
                 GUILayout.Space(5);
@@ -3164,13 +5012,13 @@ namespace MapLevel
                 // 玻璃大炮模式
                 bool oldGlassCannon = modConfig.glassCannonConfig.enabled;
                 modConfig.glassCannonConfig.enabled = GUILayout.Toggle(modConfig.glassCannonConfig.enabled,
-                    T("💥 玻璃大炮模式 (防弹衣限制: 0-3级)", "💥 Glass Cannon Mode (Armor: 0-3 only)"), toggleStyle);
+                    T("💥 玻璃大炮模式 (战备限制: 0-6级)", "💥 Glass Cannon Mode (Armor: 0-6 only)"), toggleStyle);
 
                 if (oldGlassCannon != modConfig.glassCannonConfig.enabled)
                 {
                     SaveAllConfigs();
                     ShowNotification(modConfig.glassCannonConfig.enabled ?
-                        T("玻璃大炮模式已启用 - 绝密难度只允许0-3级甲", "Glass Cannon mode enabled - Top Secret allows only 0-3 armor") :
+                        T("玻璃大炮模式已启用 - 绝密难度只允许0-6级战备", "Glass Cannon mode enabled - Top Secret allows only 0-6 total armor") :
                         T("玻璃大炮模式已禁用", "Glass Cannon mode disabled"));
                 }
 
@@ -3186,6 +5034,48 @@ namespace MapLevel
                         T("顶级子弹模式已启用 - 所有敌人使用顶级子弹", "Top Bullet mode enabled - All enemies use top tier bullets") :
                         T("顶级子弹模式已禁用", "Top Bullet mode disabled"));
                 }
+
+                // 撤离点限制选项
+                bool oldExtractionLimit = modConfig.enableExtractionLimit;
+                modConfig.enableExtractionLimit = GUILayout.Toggle(modConfig.enableExtractionLimit,
+                    T("🚪 绝密难度限制撤离点数量", "🚪 Limit extraction points in Top Secret"), toggleStyle);
+
+                if (oldExtractionLimit != modConfig.enableExtractionLimit)
+                {
+                    extractionSystem.SetExtractionLimited(modConfig.enableExtractionLimit && currentDifficulty == MapDifficulty.TopSecret);
+                    SaveAllConfigs();
+                    ShowNotification(modConfig.enableExtractionLimit ?
+                        T("撤离点限制已启用", "Extraction limit enabled") :
+                        T("撤离点限制已禁用", "Extraction limit disabled"));
+                }
+
+                // 永夜模式选项 - 新增：蓝色背景，勾选启动，默认关闭
+                GUILayout.Space(5);
+
+                // 创建蓝色背景的永夜模式卡片
+                var nightModeCardStyle = new GUIStyle(contentStyle);
+                nightModeCardStyle.normal.background = CreateTexture(2, 2, new Color(0.1f, 0.3f, 0.6f, 0.3f)); // 蓝色背景
+
+                GUILayout.BeginVertical(nightModeCardStyle);
+
+                bool oldNightMode = modConfig.enableNightMode;
+                modConfig.enableNightMode = GUILayout.Toggle(modConfig.enableNightMode,
+                    T("🌙 永夜模式 (全地图/难度可用) ", "🌙 Night Mode (All maps become night) +0.3 Loot/Quality"), toggleStyle);
+
+                if (oldNightMode != modConfig.enableNightMode)
+                {
+                    nightModeSystem.SetNightModeEnabled(modConfig.enableNightMode);
+                    SaveAllConfigs();
+                    ShowNotification(modConfig.enableNightMode ?
+                        T("永夜模式已启用", "Night mode enabled") :
+                        T("永夜模式已禁用", "Night mode disabled"));
+                }
+
+                GUILayout.Label(T("效果：夜战模式，启动！额外获得0.3物质爆率和质量",
+                                 "Effect: Fixed time at 22:00, +0.3 Loot/Quality bonus"),
+                               GUILayout.Height(45));
+
+                GUILayout.EndVertical();
             }
 
             // 选择按钮 - 使用T函数
@@ -3212,8 +5102,13 @@ namespace MapLevel
             string chineseDifficulty = GetChineseDifficultyName(currentDifficulty);
 
             GUILayout.Label(T($"当前难度: {chineseDifficulty}", $"Current Difficulty: {currentDifficulty}"), GUILayout.Height(25));
-            GUILayout.Label(T($"当前防弹衣: {(int)currentArmor}级", $"Current Armor: Level {(int)currentArmor}"), GUILayout.Height(25));
+            GUILayout.Label(T($"当前战备值: {(int)currentArmor}级", $"Current Total Armor: Level {(int)currentArmor}"), GUILayout.Height(25));
             GUILayout.Label(T($"当前场景: {chineseSceneName}", $"Current Scene: {currentSceneName}"), GUILayout.Height(25));
+
+            // 显示当前敌人属性
+            var multipliers = GetCurrentDifficultyMultipliers();
+            GUILayout.Label(T($"当前敌人属性: 血量{multipliers.health:F1}x | 伤害{multipliers.damage:F1}x | 速度{multipliers.speed:F1}x",
+                             $"Current Enemy Stats: HP{multipliers.health:F1}x | DMG{multipliers.damage:F1}x | SPD{multipliers.speed:F1}x"), GUILayout.Height(25));
 
             // 设置锁定状态提示 - 使用T函数
             if (isDifficultyLocked)
@@ -3405,6 +5300,15 @@ namespace MapLevel
                 GUILayout.Label(T($"{chineseDifficulty}爆率调整: 数量{multipliers.lootMultiplier:F1} 质量{multipliers.qualityMultiplier:F1}",
                                 $"{currentDifficulty} Loot Adjust: Amount{multipliers.lootMultiplier:F1} Quality{multipliers.qualityMultiplier:F1}"),
                                 GUILayout.Height(25));
+
+                // 新增：显示敌人属性调整效果
+                if (modConfig.enemyStatConfig.enableHiddenScoreEffect)
+                {
+                    var enemyMultipliers = hiddenScore.GetEnemyStatMultipliers(1f, 1f, 1f);
+                    GUILayout.Label(T($"敌人属性调整: 血量{enemyMultipliers.healthMultiplier:F1}x 伤害{enemyMultipliers.damageMultiplier:F1}x 速度{enemyMultipliers.speedMultiplier:F1}x",
+                                    $"Enemy Stat Adjust: HP{enemyMultipliers.healthMultiplier:F1}x DMG{enemyMultipliers.damageMultiplier:F1}x SPD{enemyMultipliers.speedMultiplier:F1}x"),
+                                    GUILayout.Height(25));
+                }
                 GUILayout.EndVertical();
 
                 // 隐藏分变化规则显示
@@ -3458,8 +5362,6 @@ namespace MapLevel
             GUILayout.EndVertical();
         }
 
-
-
         private void DrawHiddenScoreConfigSettings()
         {
             GUILayout.Label(T("🎯 隐藏分作用配置", "🎯 Score Effect Configuration"), headerLabelStyle);
@@ -3495,6 +5397,7 @@ namespace MapLevel
 
             float oldLootStrength = config.lootAdjustStrength;
             float oldDiffStrength = config.difficultyAdjustStrength;
+            float oldEnemyStatStrength = config.enemyStatAdjustStrength;
 
             GUILayout.Label(T("爆率调整强度:", "Loot Adjustment Strength:"), GUILayout.Height(25));
             config.lootAdjustStrength = GUILayout.HorizontalSlider(config.lootAdjustStrength, 0.05f, 0.5f, GUILayout.Height(25));
@@ -3504,8 +5407,13 @@ namespace MapLevel
             config.difficultyAdjustStrength = GUILayout.HorizontalSlider(config.difficultyAdjustStrength, 0.1f, 1.0f, GUILayout.Height(25));
             GUILayout.Label($"{config.difficultyAdjustStrength:F2}", GUILayout.Height(25));
 
+            // 新增：敌人属性调整强度
+            GUILayout.Label(T("敌人属性调整强度:", "Enemy Stat Adjustment Strength:"), GUILayout.Height(25));
+            config.enemyStatAdjustStrength = GUILayout.HorizontalSlider(config.enemyStatAdjustStrength, 0.1f, 1.0f, GUILayout.Height(25));
+            GUILayout.Label($"{config.enemyStatAdjustStrength:F2}", GUILayout.Height(25));
+
             // 检测强度设置变化
-            if (oldLootStrength != config.lootAdjustStrength || oldDiffStrength != config.difficultyAdjustStrength)
+            if (oldLootStrength != config.lootAdjustStrength || oldDiffStrength != config.difficultyAdjustStrength || oldEnemyStatStrength != config.enemyStatAdjustStrength)
             {
                 SaveAllConfigs();
             }
@@ -3519,6 +5427,8 @@ namespace MapLevel
             float oldMaxDiff = config.maxDifficultyMultiplier;
             float oldMinVision = config.minVisionMultiplier;
             float oldMaxVision = config.maxVisionMultiplier;
+            float oldMinEnemyStat = config.minEnemyStatMultiplier;
+            float oldMaxEnemyStat = config.maxEnemyStatMultiplier;
 
             // 爆率倍率范围
             GUILayout.BeginHorizontal();
@@ -3553,10 +5463,22 @@ namespace MapLevel
             config.minVisionMultiplier = GUILayout.HorizontalSlider(config.minVisionMultiplier, 0.3f, 1.0f, GUILayout.Height(25));
             config.maxVisionMultiplier = GUILayout.HorizontalSlider(config.maxVisionMultiplier, 1.5f, 3.0f, GUILayout.Height(25));
 
+            // 新增：敌人属性倍率范围
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(T("敌人属性倍率:", "Enemy Stat Multiplier:"), GUILayout.Width(90));
+            GUILayout.Label($"{config.minEnemyStatMultiplier:F1}x", GUILayout.Width(50));
+            GUILayout.Label("→", GUILayout.Width(25));
+            GUILayout.Label($"{config.maxEnemyStatMultiplier:F1}x", GUILayout.Width(50));
+            GUILayout.EndHorizontal();
+
+            config.minEnemyStatMultiplier = GUILayout.HorizontalSlider(config.minEnemyStatMultiplier, 0.5f, 1.0f, GUILayout.Height(25));
+            config.maxEnemyStatMultiplier = GUILayout.HorizontalSlider(config.maxEnemyStatMultiplier, 1.0f, 2.0f, GUILayout.Height(25));
+
             // 检测倍率范围变化
             if (oldMinLoot != config.minLootMultiplier || oldMaxLoot != config.maxLootMultiplier ||
                 oldMinDiff != config.minDifficultyMultiplier || oldMaxDiff != config.maxDifficultyMultiplier ||
-                oldMinVision != config.minVisionMultiplier || oldMaxVision != config.maxVisionMultiplier)
+                oldMinVision != config.minVisionMultiplier || oldMaxVision != config.maxVisionMultiplier ||
+                oldMinEnemyStat != config.minEnemyStatMultiplier || oldMaxEnemyStat != config.maxEnemyStatMultiplier)
             {
                 SaveAllConfigs();
             }
@@ -3566,7 +5488,7 @@ namespace MapLevel
 
         private void DrawArmorRestrictionSettings()
         {
-            GUILayout.Label(T("🛡️ 防弹衣限制设置", "🛡️ Armor Restriction Settings"), headerLabelStyle);
+            GUILayout.Label(T("🛡️ 战备限制设置", "🛡️ Armor Restriction Settings"), headerLabelStyle);
             GUILayout.Space(10);
 
             GUILayout.BeginVertical(cardStyle);
@@ -3575,78 +5497,60 @@ namespace MapLevel
 
             bool oldEnable = config.enableArmorRestrictions;
             bool oldShowNotify = config.showRestrictionNotifications;
-            int oldNormalMin = config.normalMinArmor;
-            int oldNormalMax = config.normalMaxArmor;
-            int oldConfidentialMin = config.confidentialMinArmor;
-            int oldConfidentialMax = config.confidentialMaxArmor;
-            int oldTopSecretMin = config.topSecretMinArmor;
-            int oldTopSecretMax = config.topSecretMaxArmor;
+            int oldNormalMax = config.normalMaxTotalArmor;
+            int oldConfidentialMin = config.confidentialMinTotalArmor;
+            int oldTopSecretMin = config.topSecretMinTotalArmor;
+            int oldGlassCannonMax = config.glassCannonMaxTotalArmor;
 
             config.enableArmorRestrictions = GUILayout.Toggle(config.enableArmorRestrictions,
-                T(" 启用防弹衣难度限制", " Enable Armor Difficulty Restrictions"), toggleStyle);
+                T(" 启用战备难度限制", " Enable Armor Difficulty Restrictions"), toggleStyle);
 
             config.showRestrictionNotifications = GUILayout.Toggle(config.showRestrictionNotifications,
                 T(" 显示限制通知", " Show Restriction Notifications"), toggleStyle);
 
             GUILayout.Space(10);
 
-            // 显示当前防弹衣状态
+            // 显示当前战备状态
             var currentArmor = GetPlayerArmorLevel();
-            GUILayout.Label(T($"当前防弹衣等级: {(int)currentArmor}级", $"Current Armor Level: {(int)currentArmor}"), GUILayout.Height(25));
+            GUILayout.Label(T($"当前战备值: {(int)currentArmor}级", $"Current Total Armor Level: {(int)currentArmor}"), GUILayout.Height(25));
 
             GUILayout.Space(10);
-            GUILayout.Label(T("自定义防弹衣限制:", "Custom Armor Restrictions:"), GUILayout.Height(25));
+            GUILayout.Label(T("战备限制:", "Total Armor Restrictions:"), GUILayout.Height(25));
 
             // 普通难度限制
-            GUILayout.Label(T("普通难度防弹衣限制:", "Normal Difficulty Armor:"), GUILayout.Height(25));
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(T("最低:", "Min:"), GUILayout.Width(45));
-            config.normalMinArmor = (int)GUILayout.HorizontalSlider(config.normalMinArmor, 0, 6, GUILayout.Width(180));
-            GUILayout.Label(config.normalMinArmor.ToString(), GUILayout.Width(25));
-
-            GUILayout.Label(T("最高:", "Max:"), GUILayout.Width(45));
-            config.normalMaxArmor = (int)GUILayout.HorizontalSlider(config.normalMaxArmor, 0, 6, GUILayout.Width(180));
-            GUILayout.Label(config.normalMaxArmor.ToString(), GUILayout.Width(25));
-            GUILayout.EndHorizontal();
+            GUILayout.Label(T("普通难度最高战备:", "Normal Difficulty Max Total Armor:"), GUILayout.Height(25));
+            config.normalMaxTotalArmor = (int)GUILayout.HorizontalSlider(config.normalMaxTotalArmor, 0, 16, GUILayout.Width(300));
+            GUILayout.Label(config.normalMaxTotalArmor.ToString(), GUILayout.Width(25));
 
             // 机密难度限制
-            GUILayout.Label(T("机密难度防弹衣限制:", "Confidential Difficulty Armor:"), GUILayout.Height(25));
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(T("最低:", "Min:"), GUILayout.Width(45));
-            config.confidentialMinArmor = (int)GUILayout.HorizontalSlider(config.confidentialMinArmor, 0, 6, GUILayout.Width(180));
-            GUILayout.Label(config.confidentialMinArmor.ToString(), GUILayout.Width(25));
-
-            GUILayout.Label(T("最高:", "Max:"), GUILayout.Width(45));
-            config.confidentialMaxArmor = (int)GUILayout.HorizontalSlider(config.confidentialMaxArmor, 0, 6, GUILayout.Width(180));
-            GUILayout.Label(config.confidentialMaxArmor.ToString(), GUILayout.Width(25));
-            GUILayout.EndHorizontal();
+            GUILayout.Label(T("机密难度最低战备:", "Confidential Difficulty Min Total Armor:"), GUILayout.Height(25));
+            config.confidentialMinTotalArmor = (int)GUILayout.HorizontalSlider(config.confidentialMinTotalArmor, 0, 16, GUILayout.Width(300));
+            GUILayout.Label(config.confidentialMinTotalArmor.ToString(), GUILayout.Width(25));
 
             // 绝密难度限制
-            GUILayout.Label(T("绝密难度防弹衣限制:", "Top Secret Difficulty Armor:"), GUILayout.Height(25));
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(T("最低:", "Min:"), GUILayout.Width(45));
-            config.topSecretMinArmor = (int)GUILayout.HorizontalSlider(config.topSecretMinArmor, 0, 6, GUILayout.Width(180));
-            GUILayout.Label(config.topSecretMinArmor.ToString(), GUILayout.Width(25));
+            GUILayout.Label(T("绝密难度最低战备:", "Top Secret Difficulty Min Total Armor:"), GUILayout.Height(25));
+            config.topSecretMinTotalArmor = (int)GUILayout.HorizontalSlider(config.topSecretMinTotalArmor, 0, 16, GUILayout.Width(300));
+            GUILayout.Label(config.topSecretMinTotalArmor.ToString(), GUILayout.Width(25));
 
-            GUILayout.Label(T("最高:", "Max:"), GUILayout.Width(45));
-            config.topSecretMaxArmor = (int)GUILayout.HorizontalSlider(config.topSecretMaxArmor, 0, 6, GUILayout.Width(180));
-            GUILayout.Label(config.topSecretMaxArmor.ToString(), GUILayout.Width(25));
-            GUILayout.EndHorizontal();
+            // 玻璃大炮模式限制
+            GUILayout.Label(T("玻璃大炮模式最高战备:", "Glass Cannon Mode Max Total Armor:"), GUILayout.Height(25));
+            config.glassCannonMaxTotalArmor = (int)GUILayout.HorizontalSlider(config.glassCannonMaxTotalArmor, 0, 16, GUILayout.Width(300));
+            GUILayout.Label(config.glassCannonMaxTotalArmor.ToString(), GUILayout.Width(25));
 
             // 检测设置变化
             if (oldEnable != config.enableArmorRestrictions || oldShowNotify != config.showRestrictionNotifications ||
-                oldNormalMin != config.normalMinArmor || oldNormalMax != config.normalMaxArmor ||
-                oldConfidentialMin != config.confidentialMinArmor || oldConfidentialMax != config.confidentialMaxArmor ||
-                oldTopSecretMin != config.topSecretMinArmor || oldTopSecretMax != config.topSecretMaxArmor)
+                oldNormalMax != config.normalMaxTotalArmor || oldConfidentialMin != config.confidentialMinTotalArmor ||
+                oldTopSecretMin != config.topSecretMinTotalArmor || oldGlassCannonMax != config.glassCannonMaxTotalArmor)
             {
                 SaveAllConfigs();
             }
 
             GUILayout.Space(10);
             GUILayout.Label(T("限制规则:", "Restriction Rules:"), GUILayout.Height(25));
-            GUILayout.Label(T($"• 普通: {config.normalMinArmor}-{config.normalMaxArmor}级防弹衣", $"• Normal: Level {config.normalMinArmor}-{config.normalMaxArmor} Armor"), GUILayout.Height(25));
-            GUILayout.Label(T($"• 机密: {config.confidentialMinArmor}-{config.confidentialMaxArmor}级防弹衣", $"• Confidential: Level {config.confidentialMinArmor}-{config.confidentialMaxArmor} Armor"), GUILayout.Height(25));
-            GUILayout.Label(T($"• 绝密: {config.topSecretMinArmor}-{config.topSecretMaxArmor}级防弹衣", $"• Top Secret: Level {config.topSecretMinArmor}-{config.topSecretMaxArmor} Armor"), GUILayout.Height(25));
+            GUILayout.Label(T($"• 普通: 最高{config.normalMaxTotalArmor}级战备", $"• Normal: Max Level {config.normalMaxTotalArmor} Total Armor"), GUILayout.Height(25));
+            GUILayout.Label(T($"• 机密: 最低{config.confidentialMinTotalArmor}级战备", $"• Confidential: Min Level {config.confidentialMinTotalArmor} Total Armor"), GUILayout.Height(25));
+            GUILayout.Label(T($"• 绝密: 最低{config.topSecretMinTotalArmor}级战备", $"• Top Secret: Min Level {config.topSecretMinTotalArmor} Total Armor"), GUILayout.Height(25));
+            GUILayout.Label(T($"• 玻璃大炮: 最高{config.glassCannonMaxTotalArmor}级战备", $"• Glass Cannon: Max Level {config.glassCannonMaxTotalArmor} Total Armor"), GUILayout.Height(25));
 
             GUILayout.EndVertical();
         }
@@ -3839,6 +5743,112 @@ namespace MapLevel
         }
 
         /// <summary>
+        /// 绘制敌人属性设置选项卡
+        /// </summary>
+        private void DrawEnemyStatSettings()
+        {
+            GUILayout.Label(T("💀 敌人属性设置", "💀 Enemy Stat Settings"), headerLabelStyle);
+            GUILayout.Space(10);
+
+            GUILayout.BeginVertical(cardStyle);
+
+            var config = modConfig.enemyStatConfig;
+
+            // 全局开关
+            bool oldEnable = config.enableEnemyStatModification;
+            bool oldApplyExisting = config.applyToExistingEnemies;
+            bool oldEnableHiddenScoreEffect = config.enableHiddenScoreEffect;
+
+            config.enableEnemyStatModification = GUILayout.Toggle(config.enableEnemyStatModification,
+                T(" 启用敌人属性修改", " Enable Enemy Stat Modification"), toggleStyle);
+
+            config.applyToExistingEnemies = GUILayout.Toggle(config.applyToExistingEnemies,
+                T(" 应用到已存在的敌人", " Apply to existing enemies"), toggleStyle);
+
+
+            // 检测全局开关变化
+            if (oldEnable != config.enableEnemyStatModification || oldApplyExisting != config.applyToExistingEnemies || oldEnableHiddenScoreEffect != config.enableHiddenScoreEffect)
+            {
+                SaveAllConfigs();
+                if (config.enableEnemyStatModification && !isInBaseScene)
+                {
+                    ApplyEnemyStatModification();
+                }
+            }
+
+            GUILayout.Space(10);
+
+            // 普通难度设置
+            GUILayout.Label(T("🟢 普通难度敌人属性:", "🟢 Normal Difficulty Enemy Stats:"), GUILayout.Height(25));
+            config.normalHealthMultiplier = DrawMultiplierSlider(T("生命值倍率:", "Health Multiplier:"), config.normalHealthMultiplier, 0.1f, 10f);
+            config.normalDamageMultiplier = DrawMultiplierSlider(T("伤害倍率:", "Damage Multiplier:"), config.normalDamageMultiplier, 0.1f, 10f);
+            config.normalSpeedMultiplier = DrawMultiplierSlider(T("速度倍率:", "Speed Multiplier:"), config.normalSpeedMultiplier, 0.1f, 10f);
+
+            GUILayout.Space(10);
+
+            // 机密难度设置
+            GUILayout.Label(T("🟡 机密难度敌人属性:", "🟡 Confidential Difficulty Enemy Stats:"), GUILayout.Height(25));
+            config.confidentialHealthMultiplier = DrawMultiplierSlider(T("生命值倍率:", "Health Multiplier:"), config.confidentialHealthMultiplier, 0.1f, 10f);
+            config.confidentialDamageMultiplier = DrawMultiplierSlider(T("伤害倍率:", "Damage Multiplier:"), config.confidentialDamageMultiplier, 0.1f, 10f);
+            config.confidentialSpeedMultiplier = DrawMultiplierSlider(T("速度倍率:", "Speed Multiplier:"), config.confidentialSpeedMultiplier, 0.1f, 10f);
+
+            GUILayout.Space(10);
+
+            // 绝密难度设置
+            GUILayout.Label(T("🔴 绝密难度敌人属性:", "🔴 Top Secret Difficulty Enemy Stats:"), GUILayout.Height(25));
+            config.topSecretHealthMultiplier = DrawMultiplierSlider(T("生命值倍率:", "Health Multiplier:"), config.topSecretHealthMultiplier, 0.1f, 10f);
+            config.topSecretDamageMultiplier = DrawMultiplierSlider(T("伤害倍率:", "Damage Multiplier:"), config.topSecretDamageMultiplier, 0.1f, 10f);
+            config.topSecretSpeedMultiplier = DrawMultiplierSlider(T("速度倍率:", "Speed Multiplier:"), config.topSecretSpeedMultiplier, 0.1f, 10f);
+
+            // 当前难度预览
+            GUILayout.Space(10);
+            GUILayout.Label(T("当前难度敌人属性预览:", "Current Difficulty Enemy Stats Preview:"), GUILayout.Height(25));
+
+            var multipliers = GetCurrentDifficultyMultipliers();
+            string chineseDifficulty = GetChineseDifficultyName(currentDifficulty);
+            GUILayout.Label(T($"• {chineseDifficulty}: 生命值{multipliers.health:F1}x | 伤害{multipliers.damage:F1}x | 速度{multipliers.speed:F1}x",
+                             $"• {currentDifficulty}: Health{multipliers.health:F1}x | Damage{multipliers.damage:F1}x | Speed{multipliers.speed:F1}x"),
+                             GUILayout.Height(25));
+
+            // 立即应用按钮
+            GUILayout.Space(10);
+            if (GUILayout.Button(T("拖动滑块会自动保存覆盖原数值", "Apply Enemy Stats Immediately"), tabButtonStyle, GUILayout.Height(40)))
+            {
+                if (!isInBaseScene)
+                {
+                    ApplyEnemyStatModification();
+                    ShowNotification(T("敌人属性修改已应用", "Enemy stats modification applied"));
+                }
+                else
+                {
+                    ShowNotification(T("跟你说了会自动保存，还要点！", "Can only apply enemy stats in combat maps"));
+                }
+            }
+
+            GUILayout.EndVertical();
+        }
+
+        /// <summary>
+        /// 绘制倍率滑块
+        /// </summary>
+        private float DrawMultiplierSlider(string label, float value, float min, float max)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, GUILayout.Width(120));
+            float newValue = GUILayout.HorizontalSlider(value, min, max, GUILayout.ExpandWidth(true));
+            GUILayout.Label($"{newValue:F1}x", GUILayout.Width(40));
+            GUILayout.EndHorizontal();
+
+            // 检测值变化
+            if (Math.Abs(newValue - value) > 0.01f)
+            {
+                SaveAllConfigs();
+            }
+
+            return newValue;
+        }
+
+        /// <summary>
         /// 绘制浮点数字段 - 修复版本
         /// </summary>
         private float DrawFloatField(string label, float value, float min, float max, int decimals = 1)
@@ -3858,7 +5868,7 @@ namespace MapLevel
         }
         #endregion
 
-        #region 简化的菜单 - 修复显示问题
+        #region 简化的菜单 - 修复显示问题和添加触发间隔，添加永夜模式选项
         private void DrawSimpleMenu()
         {
             // 创建中等大小的标签样式
@@ -3868,10 +5878,18 @@ namespace MapLevel
             mediumLabelStyle.fontStyle = FontStyle.Bold;
             mediumLabelStyle.alignment = TextAnchor.MiddleCenter;
 
+            // 创建小号按钮样式
+            GUIStyle smallButtonStyle = new GUIStyle(largeButtonStyle);
+            smallButtonStyle.fontSize = 40;  // 比大按钮小一点
+            smallButtonStyle.padding = new RectOffset(30, 30, 15, 15); // 调整内边距
+
+            // 创建小号标签样式
+            GUIStyle smallLabelStyle = new GUIStyle(mediumLabelStyle);
+            smallLabelStyle.fontSize = 28;  // 更小的字号
 
             // 增大窗口尺寸
             float windowWidth = 800f; // 增大宽度
-            float windowHeight = 950f; // 增大高度
+            float windowHeight = 1050f; // 增大高度以容纳永夜模式选项
             float xPos = (Screen.width - windowWidth) / 2;
             float yPos = (Screen.height - windowHeight) / 2 - 50;
 
@@ -3882,7 +5900,7 @@ namespace MapLevel
 
             GUILayout.BeginVertical();
 
-            // 获取当前防弹衣等级
+            // 获取当前战备等级
             var currentArmor = GetPlayerArmorLevel();
 
             // 检查每个难度是否允许
@@ -3890,64 +5908,89 @@ namespace MapLevel
             var confidentialAllowed = IsDifficultyAllowed(MapDifficulty.Confidential, currentArmor);
             var topSecretAllowed = IsDifficultyAllowed(MapDifficulty.TopSecret, currentArmor);
 
-            // 普通难度按钮 - 只有允许的难度才高亮，其他都灰色禁用
-            var normalStyle = CreateButtonStyle(currentDifficulty == MapDifficulty.Normal, normalAllowed);
+            // 普通难度按钮 - 白色
+            var normalStyle = CreateButtonStyle(currentDifficulty == MapDifficulty.Normal, normalAllowed, MapDifficulty.Normal);
             GUI.enabled = normalAllowed;
             if (GUILayout.Button(T("普通难度", "Normal Difficulty"), normalStyle, GUILayout.Height(160))) // 增大按钮高度
             {
                 if (SetDifficultyWithArmorCheck(MapDifficulty.Normal))
                 {
                     showSimpleMenu = false;
+                    lastSimpleMenuCloseTime = Time.time; // 记录关闭时间
                 }
             }
             GUI.enabled = true;
 
             GUILayout.Space(30);
 
-            // 机密难度按钮 - 只有允许的难度才高亮，其他都灰色禁用
-            var confidentialStyle = CreateButtonStyle(currentDifficulty == MapDifficulty.Confidential, confidentialAllowed);
+            // 机密难度按钮 - 黄色
+            var confidentialStyle = CreateButtonStyle(currentDifficulty == MapDifficulty.Confidential, confidentialAllowed, MapDifficulty.Confidential);
             GUI.enabled = confidentialAllowed;
             if (GUILayout.Button(T("机密难度", "Confidential Difficulty"), confidentialStyle, GUILayout.Height(160))) // 增大按钮高度
             {
                 if (SetDifficultyWithArmorCheck(MapDifficulty.Confidential))
                 {
                     showSimpleMenu = false;
+                    lastSimpleMenuCloseTime = Time.time; // 记录关闭时间
                 }
             }
             GUI.enabled = true;
 
             GUILayout.Space(30);
 
-            // 绝密难度按钮 - 只有允许的难度才高亮，其他都灰色禁用
-            var topSecretStyle = CreateButtonStyle(currentDifficulty == MapDifficulty.TopSecret, topSecretAllowed);
+            // 绝密难度按钮 - 红色
+            var topSecretStyle = CreateButtonStyle(currentDifficulty == MapDifficulty.TopSecret, topSecretAllowed, MapDifficulty.TopSecret);
             GUI.enabled = topSecretAllowed;
             if (GUILayout.Button(T("绝密难度", "Top Secret Difficulty"), topSecretStyle, GUILayout.Height(160))) // 增大按钮高度
             {
                 if (SetDifficultyWithArmorCheck(MapDifficulty.TopSecret))
                 {
                     showSimpleMenu = false;
+                    lastSimpleMenuCloseTime = Time.time; // 记录关闭时间
                 }
             }
             GUI.enabled = true;
+
+            GUILayout.Space(30);
+
+            // 永夜模式按钮 - 使用小号按钮样式，选择时不关闭菜单
+            var nightModeStyle = CreateNightModeButtonStyle();
+            if (GUILayout.Button(T("永夜模式（额外0.3爆率）", "Enable Night Mode +0.3 Loot/Quality"), nightModeStyle, GUILayout.Height(120))) // 使用较小的高度
+            {
+                // 切换永夜模式状态
+                modConfig.enableNightMode = !modConfig.enableNightMode;
+                nightModeSystem.SetNightModeEnabled(modConfig.enableNightMode);
+                SaveAllConfigs();
+
+                // 显示通知但不关闭菜单
+                ShowNotification(modConfig.enableNightMode ?
+                    T("永夜模式已启用 - 获得额外0.3物质爆率和质量", "Night mode enabled - +0.3 Loot/Quality bonus") :
+                    T("永夜模式已禁用", "Night mode disabled"));
+            }
 
             // 关闭菜单按钮
             GUILayout.Space(30);
             if (GUILayout.Button(T("关闭菜单", "Close Menu"), largeButtonStyle, GUILayout.Height(110))) // 增大按钮高度
             {
                 showSimpleMenu = false;
+                lastSimpleMenuCloseTime = Time.time; // 记录关闭时间
             }
 
-
-            // 显示当前防弹衣信息和当前难度
+            // 显示当前战备信息和当前难度
             GUILayout.Space(20);
             string chineseDifficulty = GetChineseDifficultyName(currentDifficulty);
             GUILayout.Label(T($"当前难度: {chineseDifficulty}", $"Current Difficulty: {currentDifficulty}"), mediumLabelStyle, GUILayout.Height(45));
-            GUILayout.Label(T($"当前防弹衣: {(int)currentArmor}级", $"Current Armor: Level {(int)currentArmor}"), mediumLabelStyle, GUILayout.Height(45));
+            GUILayout.Label(T($"当前战备: {(int)currentArmor}级", $"Current Total Armor: Level {(int)currentArmor}"), mediumLabelStyle, GUILayout.Height(45));
 
-            // 显示防弹衣限制信息
+            // 显示敌人属性信息
+            var multipliers = GetCurrentDifficultyMultipliers();
+            GUILayout.Label(T($"敌人属性: 血量{multipliers.health:F1}x 伤害{multipliers.damage:F1}x 速度{multipliers.speed:F1}x",
+                             $"Enemy Stats: HP{multipliers.health:F1}x DMG{multipliers.damage:F1}x SPD{multipliers.speed:F1}x"), mediumLabelStyle, GUILayout.Height(45));
+
+            // 显示战备限制信息
             GUILayout.Space(10);
-            string restrictionInfo = T($"防弹衣限制: 普通({modConfig.armorConfig.normalMinArmor}-{modConfig.armorConfig.normalMaxArmor}级) 机密({modConfig.armorConfig.confidentialMinArmor}-{modConfig.armorConfig.confidentialMaxArmor}级) 绝密({modConfig.armorConfig.topSecretMinArmor}-{modConfig.armorConfig.topSecretMaxArmor}级)",
-                                      $"Armor Restrictions: Normal(Lv{modConfig.armorConfig.normalMinArmor}-{modConfig.armorConfig.normalMaxArmor}) Confidential(Lv{modConfig.armorConfig.confidentialMinArmor}-{modConfig.armorConfig.confidentialMaxArmor}) Top Secret(Lv{modConfig.armorConfig.topSecretMinArmor}-{modConfig.armorConfig.topSecretMaxArmor})");
+            string restrictionInfo = T($"战备限制: 普通(最高{modConfig.armorConfig.normalMaxTotalArmor}级) 机密(最低{modConfig.armorConfig.confidentialMinTotalArmor}级) 绝密(最低{modConfig.armorConfig.topSecretMinTotalArmor}级)",
+                                      $"Armor Restrictions: Normal(Max Lv{modConfig.armorConfig.normalMaxTotalArmor}) Confidential(Min Lv{modConfig.armorConfig.confidentialMinTotalArmor}) Top Secret(Min Lv{modConfig.armorConfig.topSecretMinTotalArmor})");
             GUILayout.Label(restrictionInfo, largeLabelStyle, GUILayout.Height(65)); // 增大标签高度
 
             GUILayout.EndVertical();
@@ -3955,15 +5998,15 @@ namespace MapLevel
         }
 
         /// <summary>
-        /// 创建按钮样式 - 当前难度高亮，允许的难度正常，不允许的难度灰色禁用
+        /// 创建按钮样式 - 根据难度类型设置颜色：普通白色、机密黄色、绝密红色
         /// </summary>
-        private GUIStyle CreateButtonStyle(bool isCurrentDifficulty, bool isAllowed)
+        private GUIStyle CreateButtonStyle(bool isCurrentDifficulty, bool isAllowed, MapDifficulty difficulty)
         {
             var style = new GUIStyle(largeButtonStyle);
 
             if (isCurrentDifficulty)
             {
-                // 当前难度：白色高亮
+                // 当前难度：高亮白色
                 style.normal.background = CreateTexture(2, 2, new Color(1f, 1f, 1f, 1f));
                 style.normal.textColor = Color.black;
                 style.hover.background = CreateTexture(2, 2, new Color(0.9f, 0.9f, 0.9f, 1f));
@@ -3973,13 +6016,37 @@ namespace MapLevel
             }
             else if (isAllowed)
             {
-                // 允许的难度：正常绿色
-                style.normal.background = CreateTexture(2, 2, new Color(0.2f, 0.6f, 0.2f, 1f));
-                style.normal.textColor = Color.white;
-                style.hover.background = CreateTexture(2, 2, new Color(0.3f, 0.7f, 0.3f, 1f));
-                style.hover.textColor = Color.white;
-                style.active.background = CreateTexture(2, 2, new Color(0.1f, 0.5f, 0.1f, 1f));
-                style.active.textColor = Color.white;
+                // 允许的难度：根据难度类型设置颜色
+                switch (difficulty)
+                {
+                    case MapDifficulty.Normal:
+                        // 普通难度：白色
+                        style.normal.background = CreateTexture(2, 2, new Color(1f, 1f, 1f, 0.8f));
+                        style.normal.textColor = Color.black;
+                        style.hover.background = CreateTexture(2, 2, new Color(1f, 1f, 1f, 0.9f));
+                        style.hover.textColor = Color.black;
+                        style.active.background = CreateTexture(2, 2, new Color(0.9f, 0.9f, 0.9f, 1f));
+                        style.active.textColor = Color.black;
+                        break;
+                    case MapDifficulty.Confidential:
+                        // 机密难度：黄色
+                        style.normal.background = CreateTexture(2, 2, new Color(1f, 1f, 0f, 0.8f));
+                        style.normal.textColor = Color.black;
+                        style.hover.background = CreateTexture(2, 2, new Color(1f, 1f, 0f, 0.9f));
+                        style.hover.textColor = Color.black;
+                        style.active.background = CreateTexture(2, 2, new Color(0.9f, 0.9f, 0f, 1f));
+                        style.active.textColor = Color.black;
+                        break;
+                    case MapDifficulty.TopSecret:
+                        // 绝密难度：红色
+                        style.normal.background = CreateTexture(2, 2, new Color(1f, 0f, 0f, 0.8f));
+                        style.normal.textColor = Color.white;
+                        style.hover.background = CreateTexture(2, 2, new Color(1f, 0f, 0f, 0.9f));
+                        style.hover.textColor = Color.white;
+                        style.active.background = CreateTexture(2, 2, new Color(0.9f, 0f, 0f, 1f));
+                        style.active.textColor = Color.white;
+                        break;
+                }
             }
             else
             {
@@ -3988,6 +6055,39 @@ namespace MapLevel
                 style.normal.textColor = new Color(0.7f, 0.7f, 0.7f, 0.7f);
                 style.hover.background = CreateTexture(2, 2, new Color(0.3f, 0.3f, 0.3f, 0.7f));
                 style.hover.textColor = new Color(0.7f, 0.7f, 0.7f, 0.7f);
+                style.active.background = CreateTexture(2, 2, new Color(0.3f, 0.3f, 0.3f, 0.7f));
+                style.active.textColor = new Color(0.7f, 0.7f, 0.7f, 0.7f);
+            }
+
+            return style;
+        }
+
+        /// <summary>
+        /// 创建永夜模式按钮样式 - 使用较小的字号和不同的颜色
+        /// </summary>
+        private GUIStyle CreateNightModeButtonStyle()
+        {
+            var style = new GUIStyle(largeButtonStyle);
+            style.fontSize = 40;  // 较小的字号
+            style.padding = new RectOffset(30, 30, 15, 15); // 调整内边距
+
+            if (modConfig.enableNightMode)
+            {
+                // 启用状态：深蓝色
+                style.normal.background = CreateTexture(2, 2, new Color(0.1f, 0.3f, 0.6f, 1f));
+                style.normal.textColor = Color.white;
+                style.hover.background = CreateTexture(2, 2, new Color(0.2f, 0.4f, 0.7f, 1f));
+                style.hover.textColor = Color.white;
+                style.active.background = CreateTexture(2, 2, new Color(0.0f, 0.2f, 0.5f, 1f));
+                style.active.textColor = Color.white;
+            }
+            else
+            {
+                // 禁用状态：灰色
+                style.normal.background = CreateTexture(2, 2, new Color(0.4f, 0.4f, 0.4f, 0.8f));
+                style.normal.textColor = new Color(0.8f, 0.8f, 0.8f, 0.8f);
+                style.hover.background = CreateTexture(2, 2, new Color(0.5f, 0.5f, 0.5f, 0.9f));
+                style.hover.textColor = new Color(0.9f, 0.9f, 0.9f, 0.9f);
                 style.active.background = CreateTexture(2, 2, new Color(0.3f, 0.3f, 0.3f, 0.7f));
                 style.active.textColor = new Color(0.7f, 0.7f, 0.7f, 0.7f);
             }
