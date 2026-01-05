@@ -1,0 +1,71 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>netstandard2.1</TargetFramework>
+		<OutputType>Library</OutputType>
+		<GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+		<ImplicitUsings>false</ImplicitUsings>
+		<AssemblyName>MonsterSpawnModule</AssemblyName>
+		<RootNamespace>MonsterSpawnModule</RootNamespace>
+		<LangVersion>latest</LangVersion>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<DuckovPath>D:\steam\steamapps\common\Escape from Duckov</DuckovPath>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- 引用 Duckov 游戏程序集 -->
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\Assembly-CSharp.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\TeamSoda.Duckov.Core.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\ItemStatsSystem.dll" />
+
+		<!-- 引用 Unity 核心程序集 -->
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.CoreModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.AIModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.PhysicsModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.AnimationModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.InputLegacyModule.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\UnityEngine.UI.dll" />
+
+		<!-- 引用其他必要的 Unity 程序集 -->
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\Unity.TextMeshPro.dll" />
+		<Reference Include="$(DuckovPath)\Duckov_Data\Managed\Unity.ProBuilder.dll" />
+		<Reference Include="ParadoxNotion">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\ParadoxNotion.dll</HintPath>
+		</Reference>
+
+		<!-- 引用 .NET 标准库 -->
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- 引用模组依赖 -->
+		<Reference Include="UniTask">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\UniTask.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.AudioModule">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.IMGUIModule">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.TextRenderingModule">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+		</Reference>
+		<Reference Include="UnityEngine.UIModule">
+		  <HintPath>D:\steam\steamapps\common\Escape from Duckov\Duckov_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+		</Reference>
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- 引用 UniTask -->
+		<PackageReference Include="Lib.Harmony" Version="2.4.2" />
+		<PackageReference Include="UniTask" Version="2.3.1" />
+	</ItemGroup>
+
+	<PropertyGroup>
+		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<OutputPath>bin\$(Configuration)\</OutputPath>
+	</PropertyGroup>
+</Project>
